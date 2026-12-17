@@ -12,6 +12,9 @@ enum Airport: int
 
 	case ORLY3 = 4;
 
+	// Barry valet: valet-only site at DuPont's address, its own parkineo site/grid.
+	case ORLY4 = 5;
+
 	public static function fromInt(int $value): ?self
 	{
 		foreach (self::cases() as $case) {

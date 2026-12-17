@@ -380,6 +380,7 @@ class Order
 			"roissy" => Airport::ROISSY,
 			"orly2" => Airport::ORLY2,
 			"orly3" => Airport::ORLY3,
+			"orly4" => Airport::ORLY4,
 			default => Airport::ORLY,
 		};
 	}
@@ -390,7 +391,7 @@ class Order
 	 * database is queried or written on this site's behalf (lot availability, Load-from-DB,
 	 * the site_id recorded on a real booking). Not the same question as "which airport" -
 	 * a site's `airport` field only ever holds 'orly'/'roissy' (see Terminal::airportOptions(),
-	 * which deliberately excludes ORLY2/ORLY3), since multiple distinct legal parking
+	 * which deliberately excludes ORLY2/ORLY3/ORLY4), since multiple distinct legal parking
 	 * businesses can share one physical airport (e.g. Orly also hosts "CoverPark").
 	 * Falls back to the airport-based default for sites saved before this field existed.
 	 */

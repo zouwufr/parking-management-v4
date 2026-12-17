@@ -171,15 +171,18 @@ class Page implements IParkingmanagement
 	 * substring since site names here are full marketing strings (e.g. "Parking
 	 * Du Pont - À 3mn des terminaux"), not the bare site name. Falls back further
 	 * to a deterministic hash-based color for any site name outside that palette.
+	 * First match wins, so brand names come before the airport names they may contain
+	 * (e.g. "Barry valet - Orly" must not get Orly's color).
 	 */
 	private static function siteColor(string $name): string
 	{
 		$known = [
+			'barryvalet' => '#8b1e3f',
+			'coverpark' => 'green',
+			'dupont' => '#d4a017',
 			'orly' => '#62a3c3',
 			'roissy' => '#e97445',
 			'zaventem' => '#D000FF',
-			'coverpark' => 'green',
-			'dupont' => '#d4a017',
 		];
 		$key = strtolower(remove_accents($name));
 		$key = preg_replace('/[^a-z0-9]/', '', $key);
