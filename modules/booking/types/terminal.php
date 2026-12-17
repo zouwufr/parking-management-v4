@@ -52,7 +52,7 @@ class Terminal
 
 	/**
 	 * Returns the airports selectable for a site: just Orly and Roissy. Airport::ORLY2/
-	 * ORLY3 still exist (external capacity grid / legacy bill-id lookups may use them)
+	 * ORLY3/ORLY4 still exist (external capacity grid / legacy bill-id lookups may use them)
 	 * but aren't offered as a site's airport - they'd show the exact same Orly terminal
 	 * list as Airport::ORLY anyway (see forAirport()).
 	 */
@@ -79,6 +79,7 @@ class Terminal
 			array('value' => (string)Airport::ROISSY->value, 'label' => 'Roissy'),
 			array('value' => (string)Airport::ORLY2->value, 'label' => 'Orly - CoverPark'),
 			array('value' => (string)Airport::ORLY3->value, 'label' => 'Orly - DuPont'),
+			array('value' => (string)Airport::ORLY4->value, 'label' => 'Orly - Barry valet'),
 		);
 	}
 }

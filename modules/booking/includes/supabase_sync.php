@@ -81,6 +81,19 @@ class SupabaseSync
 			'limit' => '1',
 		]);
 		$slot_type_id = $slot_types[0]['id'] ?? null;
+		if (empty($slot_type_id) && $parking_type === 2) {
+			// A valet-only site (e.g. Barry valet) may have its one slot_type under any
+			// category: use it when it is the site's only active slot_type.
+			$site_slot_types = $client->select('slot_types', [
+				'site_id' => 'eq.' . $supabase_site_id,
+				'is_active' => 'eq.true',
+				'select' => 'id',
+				'limit' => '2',
+			]);
+			if (count($site_slot_types) === 1) {
+				$slot_type_id = $site_slot_types[0]['id'] ?? null;
+			}
+		}
 		if (empty($slot_type_id)) {
 			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => "no slot_type provisioned for site {$supabase_site_id} / category {$category}"]);
 			return;
