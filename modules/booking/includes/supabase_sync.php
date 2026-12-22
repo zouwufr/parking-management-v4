@@ -55,8 +55,8 @@ class SupabaseSync
 		$reference_code = (string)($order['facture_id'] ?? ('PKMGMT-' . $order_id));
 
 		$customer = $client->rpc('get_or_create_customer', [
-			'p_first_name' => ucwords((string)($member['prenom'] ?? '')),
-			'p_last_name' => ucwords((string)($member['nom'] ?? '')),
+			'p_first_name' => ucwords(self::repairText($member['prenom'] ?? '')),
+			'p_last_name' => ucwords(self::repairText($member['nom'] ?? '')),
 			'p_email' => strtolower((string)($member['email'] ?? '')),
 			'p_phone' => (string)($member['tel_port'] ?? ''),
 			'p_postal_code' => (string)($member['code_postal'] ?? ''),
@@ -144,7 +144,7 @@ class SupabaseSync
 			'slot_type_id' => $slot_type_id,
 			'customer_id' => $customer_id,
 			'vehicle_category' => $vehicle_category,
-			'license_plate' => (string)($vehicle['immatriculation'] ?? ''),
+			'license_plate' => self::repairText($vehicle['immatriculation'] ?? ''),
 			'destination_airport' => $destination_airport,
 			'passenger_count' => $passenger_count,
 			'departure_at' => $departure_at->format(DATE_ATOM),
@@ -238,5 +238,31 @@ class SupabaseSync
 		}
 		$result = @unserialize($data, ['allowed_classes' => false]);
 		return is_array($result) ? $result : [];
+	}
+
+	/**
+	 * Undoes the double encoding of legacy text, and only that. tbl_membre's text
+	 * columns are latin1, but older rows (members created before ~2025) hold UTF-8
+	 * bytes in them, so read over a utf8mb4 connection "é" arrives as "Ã©". The text
+	 * is converted only when it round-trips UTF-8 -> Windows-1252 (MySQL's "latin1")
+	 * losslessly and the result is valid UTF-8 containing a non-ASCII byte. A correct
+	 * "é" gives the lone byte E9, which is not valid UTF-8, so it is left alone.
+	 * Same rule as parkineo's supabaseSyncTexte(): both mirrors must send the same
+	 * name, since get_or_create_customer overwrites it on every call.
+	 */
+	public static function repairText(mixed $text): string
+	{
+		$text = (string)$text;
+		if (!preg_match('/[\x{00C2}-\x{00F4}]/u', $text)) {
+			return $text;
+		}
+		$bytes = @mb_convert_encoding($text, 'Windows-1252', 'UTF-8');
+		if (!is_string($bytes) || mb_convert_encoding($bytes, 'UTF-8', 'Windows-1252') !== $text) {
+			return $text; // holds a character outside Windows-1252: not double encoding
+		}
+		if (!preg_match('/[\x80-\xFF]/', $bytes) || !mb_check_encoding($bytes, 'UTF-8')) {
+			return $text;
+		}
+		return $bytes;
 	}
 }
