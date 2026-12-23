@@ -428,7 +428,7 @@ class Form
 
 	/**
 	 * Left out when every active site is valet-only (see Site::isValetOnly()). Otherwise
-	 * always rendered, and form.js's refreshPassengers() hides it for the valet-only sites.
+	 * always rendered, and form.js's refreshPassengers() hides it while valet is selected.
 	 */
 	private function pax(): string
 	{

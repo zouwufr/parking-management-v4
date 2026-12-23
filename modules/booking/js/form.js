@@ -62,7 +62,9 @@ document.addEventListener('DOMContentLoaded', function () {
 	$('#cgv_reservation').on('change', function () {
 		switchSubmitBtn($(this).is(':checked'))
 	});
-	$('#depart, #retour, #nb_pax, .options-checkbox, input.type-id, input.parking-type').on('change', function () {
+	// The site, vehicle type and parking type have their own listeners below: they first
+	// update the fields that depend on them, then ask for the price.
+	$('#depart, #retour, #nb_pax, .options-checkbox').on('change', function () {
 		getPrice();
 	})
 
@@ -194,13 +196,12 @@ document.addEventListener('DOMContentLoaded', function () {
 		$('#reservation').validate().element('#cgv_reservation');
 	}
 
-	// A site that only sells valet has no shuttle, so it doesn't ask for passengers (same rule
-	// as Site::isValetOnly()). Disabling the field also keeps it out of the validation and of
-	// the submitted data; its value is still there if the visitor switches back.
-	function refreshPassengers(site) {
-		const type = (site && site.type) || {};
-		const valetOnly = type.valet === '1' && type.ext !== '1' && type.int !== '1';
-		$('#nb_pax').prop('disabled', valetOnly).closest('.row').toggle(!valetOnly);
+	// Valet has no shuttle, so it doesn't ask for passengers. Reads the checked parking type:
+	// call it after refreshParkingTypeOptions(). Disabling the field also keeps it out of the
+	// validation and of the submitted data; its value is still there if the visitor switches back.
+	function refreshPassengers() {
+		const valet = parkingKeyByValue[$('input.parking-type:checked').val()] === 'valet';
+		$('#nb_pax').prop('disabled', valet).closest('.row').toggle(!valet);
 	}
 
 	function applySite(siteId) {
@@ -211,7 +212,7 @@ document.addEventListener('DOMContentLoaded', function () {
 		if (!site) {
 			setRadioHidden($typeIdRadios.closest('.radio'), false);
 			refreshParkingTypeOptions(null);
-			refreshPassengers(null);
+			refreshPassengers();
 			refreshOptions(null);
 			refreshTermsAndConditions(null);
 			return;
@@ -234,7 +235,7 @@ document.addEventListener('DOMContentLoaded', function () {
 		}
 
 		refreshParkingTypeOptions(site);
-		refreshPassengers(site);
+		refreshPassengers();
 		refreshOptions(site);
 		refreshTermsAndConditions(site);
 
@@ -383,10 +384,12 @@ document.addEventListener('DOMContentLoaded', function () {
 	loadSiteDependentDates();
 
 	// Switching vehicle type can only ever narrow/widen the valet option; re-check
-	// parking_type alignment whenever it changes (getPrice() already re-fires
-	// separately via the shared change listener below).
-	$(document).on('change', 'input.type-id', function () {
+	// parking_type alignment whenever it changes. The passengers depend on both, and the
+	// price is asked last so that it matches what the form shows.
+	$(document).on('change', 'input.type-id, input.parking-type', function () {
 		refreshParkingTypeOptions(currentSite());
+		refreshPassengers();
+		getPrice();
 	});
 
 	// Date picker

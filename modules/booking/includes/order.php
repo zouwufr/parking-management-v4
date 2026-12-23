@@ -112,7 +112,7 @@ class Order
 
 		$payment = new Payment($this->pm);
 		$payment->setSite($this->site);
-		$passengers = Site::passengers($this->site, $this->getData('nb_pax'));
+		$passengers = $priceInstance->usedPassengers();
 		$order = array(
 			'resauuid' => uniqid(),
 			'site_id' => $this->site_id,

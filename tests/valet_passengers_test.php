@@ -1,7 +1,7 @@
 <?php
-// Run: php tests/valet_only_passengers_test.php  (exit code 0 = all passed)
-// A site that only sells valet has no shuttle: passengers are never priced, stored, asked for
-// or listed there, whatever is submitted. Every other site keeps its passenger fee.
+// Run: php tests/valet_passengers_test.php  (exit code 0 = all passed)
+// Valet has no shuttle: passengers are never priced nor stored for it, whatever is submitted,
+// and a site that only sells valet neither asks for them nor lists the fee. Parking keeps it.
 // The database and the other modules are fakes.
 
 namespace ParkingManagement {
@@ -148,8 +148,10 @@ namespace {
 	foreach ([
 		['20', '2', '1', 45, '1'], ['20', '2', '4', 45, '1'], ['20', '2', '5', 45, '1'], ['20', '2', '10', 45, '1'], ['20', '2', null, 45, '1'], ['20', '2', '', 45, '1'],
 		['10', '0', '1', 45, '1'], ['10', '0', '4', 45, '4'], ['10', '0', '5', 52, '5'], ['10', '0', '10', 87, '10'],
-		// Sells parking too: unchanged, even when the customer picks valet
-		['30', '0', '6', 59, '6'], ['30', '2', '6', 59, '6'],
+		// Sells parking and valet: follows what the customer picks
+		['30', '0', '6', 59, '6'], ['30', '2', '6', 45, '1'], ['30', '2', null, 45, '1'], ['30', '', '6', 59, '6'],
+		// Valet sent to a site that doesn't sell it: priced as parking, with the fee
+		['10', '2', '6', 59, '6'],
 	] as [$siteId, $parking, $passengers, $total, $stored]) {
 		$_POST = $_REQUEST = $request($siteId, $parking, $passengers);
 		$label = "site $siteId, parking $parking, " . var_export($passengers, true) . ' sent';

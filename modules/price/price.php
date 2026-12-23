@@ -26,6 +26,9 @@ class Price implements IShortcode, IParkingmanagement
 	/** Tariffs the last getPrice() priced with, see usedLegacyGrid(). */
 	private array $usedTariffs = [];
 
+	/** Passengers the last getPrice() priced with, see usedPassengers(). */
+	private mixed $usedPassengers = null;
+
 	private ParkingManagement $pm;
 
 	public function __construct(ParkingManagement $pm)
@@ -210,7 +213,7 @@ class Price implements IShortcode, IParkingmanagement
 				]);
 			}
 
-			$nb_pax = Site::passengers($site, $this->getData($data, 'nb_pax'));
+			$nb_pax = $this->usedPassengers = $parking_type === ParkingType::VALET ? '1' : $this->getData($data, 'nb_pax');
 			if (!empty($nb_pax) && $nb_pax > 4) {
 				$extra = ($nb_pax - 4) * $this->get_extra_price($form['options']['shuttle']);
 				$price['total'] += $extra;
@@ -282,6 +285,16 @@ class Price implements IShortcode, IParkingmanagement
 	public function usedLegacyGrid(): array
 	{
 		return empty($this->usedTariffs) ? [] : TariffGrid::toLegacySiteGrid($this->usedTariffs);
+	}
+
+	/**
+	 * The number of passengers the last getPrice() used, to store with the order. Always 1
+	 * for valet, whatever was submitted: the car is collected at the airport, so there is
+	 * no shuttle and no extra passenger to charge.
+	 */
+	public function usedPassengers(): mixed
+	{
+		return $this->usedPassengers;
 	}
 
 	/**
