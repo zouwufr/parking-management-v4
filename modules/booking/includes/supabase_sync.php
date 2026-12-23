@@ -68,44 +68,14 @@ class SupabaseSync
 		}
 
 		$parking_type = (int)($vehicle['parking_type'] ?? 0);
-		// ext(0) -> outside, int(1) -> valet(2) -> inside. Valet has no dedicated
-		// slot_category on the Supabase side (inside/outside only) - treated as
-		// inside since it's attended/secure parking; the "Valet" booking_option line
-		// item below is what actually records that it was a valet booking.
-		$category = $parking_type === 0 ? 'outside' : 'inside';
-
-		$slot_types = $client->select('slot_types', [
-			'site_id' => 'eq.' . $supabase_site_id,
-			'category' => 'eq.' . $category,
-			'select' => 'id',
-			'limit' => '1',
-		]);
-		$slot_type_id = $slot_types[0]['id'] ?? null;
-		if (empty($slot_type_id) && $parking_type === 2) {
-			// A valet-only site (e.g. Barry valet) may have its one slot_type under any
-			// category: use it when it is the site's only active slot_type.
-			$site_slot_types = $client->select('slot_types', [
-				'site_id' => 'eq.' . $supabase_site_id,
-				'is_active' => 'eq.true',
-				'select' => 'id',
-				'limit' => '2',
-			]);
-			if (count($site_slot_types) === 1) {
-				$slot_type_id = $site_slot_types[0]['id'] ?? null;
-			}
-		}
+		$slot_type_id = self::slotTypeId($client, $supabase_site_id, $parking_type);
 		if (empty($slot_type_id)) {
-			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => "no slot_type provisioned for site {$supabase_site_id} / category {$category}"]);
+			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => "no slot_type provisioned for site {$supabase_site_id} / parking type {$parking_type}"]);
 			return;
 		}
 
 		$type_id = VehicleType::fromSubmitted($vehicle['type_id'] ?? null);
-		$vehicle_category = match ($type_id) {
-			VehicleType::CAR => 'car',
-			VehicleType::MOTORCYCLE => 'moto',
-			// booking-api's vehicle_category enum has no truck - van is the nearest fit.
-			VehicleType::TRUCK => 'van',
-		};
+		$vehicle_category = self::vehicleCategory($type_id);
 
 		$airport = Terminal::fromKey($site['airport'] ?? 'orly');
 		$destination_airport = IATA::fromAirPort($airport)->name;
@@ -179,6 +149,48 @@ class SupabaseSync
 		}
 
 		Logger::info('supabase_sync.push', ['order_id' => $order_id, 'supabase_booking_id' => $booking_id, 'message' => 'mirrored to Supabase']);
+	}
+
+	/** The Supabase slot type a parking type (ext 0, int 1, valet 2) is sold as, or null. */
+	public static function slotTypeId(SupabaseClient $client, string $supabase_site_id, int $parking_type): ?string
+	{
+		// ext(0) -> outside, int(1) -> valet(2) -> inside. Valet has no dedicated
+		// slot_category on the Supabase side (inside/outside only) - treated as
+		// inside since it's attended/secure parking; the "Valet" booking_option line
+		// item below is what actually records that it was a valet booking.
+		$category = $parking_type === 0 ? 'outside' : 'inside';
+
+		$slot_types = $client->select('slot_types', [
+			'site_id' => 'eq.' . $supabase_site_id,
+			'category' => 'eq.' . $category,
+			'select' => 'id',
+			'limit' => '1',
+		]);
+		$slot_type_id = $slot_types[0]['id'] ?? null;
+		if (empty($slot_type_id) && $parking_type === 2) {
+			// A valet-only site (e.g. Barry valet) may have its one slot_type under any
+			// category: use it when it is the site's only active slot_type.
+			$site_slot_types = $client->select('slot_types', [
+				'site_id' => 'eq.' . $supabase_site_id,
+				'is_active' => 'eq.true',
+				'select' => 'id',
+				'limit' => '2',
+			]);
+			if (count($site_slot_types) === 1) {
+				$slot_type_id = $site_slot_types[0]['id'] ?? null;
+			}
+		}
+		return empty($slot_type_id) ? null : (string)$slot_type_id;
+	}
+
+	public static function vehicleCategory(VehicleType $type): string
+	{
+		return match ($type) {
+			VehicleType::CAR => 'car',
+			VehicleType::MOTORCYCLE => 'moto',
+			// booking-api's vehicle_category enum has no truck - van is the nearest fit.
+			VehicleType::TRUCK => 'van',
+		};
 	}
 
 	/**

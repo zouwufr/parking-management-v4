@@ -14,11 +14,13 @@ class SupabaseClient
 {
 	private string $url;
 	private string $key;
+	private int $timeout;
 
-	public function __construct(string $url, string $key)
+	public function __construct(string $url, string $key, int $timeout = 5)
 	{
 		$this->url = rtrim($url, '/');
 		$this->key = $key;
+		$this->timeout = $timeout;
 	}
 
 	/**
@@ -54,7 +56,7 @@ class SupabaseClient
 	{
 		$args = [
 			'method' => $method,
-			'timeout' => 5,
+			'timeout' => $this->timeout,
 			'headers' => [
 				'apikey' => $this->key,
 				'Authorization' => 'Bearer ' . $this->key,
