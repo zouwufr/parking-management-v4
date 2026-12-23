@@ -36,6 +36,11 @@ class Vehicle
 
 		$priceInstance = new Price(getParkingManagementInstance());
 		$price = $priceInstance->getPrice($this->data);
+		if (!isset($price['total'])) {
+			// Order::create() refuses these first, except when it returns an existing order.
+			Logger::error("vehicule.create", ['message' => 'no price available for this site/vehicle/parking type/dates']);
+			throw new Exception(__("Pricing is currently unavailable for these dates. Please contact us.", 'parking-management'));
+		}
 		$params = array(
 			'commande_id' => $order_id
 		, 'type_id' => VehicleType::fromSubmitted($this->getData('type_id'))->value
