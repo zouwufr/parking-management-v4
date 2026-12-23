@@ -165,9 +165,11 @@ class Price implements IShortcode, IParkingmanagement
 				return [];
 			}
 
-			// Calculate base price
+			// Calculate base price. No parking price means this stay isn't sold (parkineo's
+			// indoor motorcycle grid is all zeros): refuse it like a missing tariff, before
+			// any fee or Supabase price is added to it.
 			$total = TariffGrid::price($tariff, $numberOfDay);
-			if ($total === 0) {
+			if ($total <= 0) {
 				Logger::error("price.getPrice.tariff", [
 					'site_id' => $site['id'],
 					'vehicle_type' => $vehicleKey,
@@ -175,6 +177,7 @@ class Price implements IShortcode, IParkingmanagement
 					'days' => $numberOfDay,
 					'message' => 'tariff gives a 0 parking price',
 				]);
+				return [];
 			}
 
 			$price['total'] = $price['total_reel'] = (int)$total;
