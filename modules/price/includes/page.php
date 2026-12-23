@@ -2,6 +2,7 @@
 
 namespace Price;
 
+use Booking\Site;
 use ParkingManagement\Html;
 use ParkingManagement\interfaces\IParkingmanagement;
 use ParkingManagement\ParkingManagement;
@@ -128,7 +129,11 @@ class Page implements IParkingmanagement
 	{
 		$perSite = [];
 		foreach ($this->sites as $site) {
-			$list = $this->optionsList($site['form']['options'] ?? []);
+			$options = $site['form']['options'] ?? [];
+			if (Site::isValetOnly($site)) {
+				unset($options['shuttle']);
+			}
+			$list = $this->optionsList($options);
 			if (empty($list)) {
 				continue;
 			}

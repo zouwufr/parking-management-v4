@@ -46,6 +46,16 @@ class Site
 	}
 
 	/**
+	 * Whether a site only sells valet parking, where there is no passenger to count (see
+	 * Price::usedPassengers()): the booking form and the price page don't mention them.
+	 */
+	public static function isValetOnly(array $site): bool
+	{
+		$type = $site['type'] ?? array();
+		return ($type['valet'] ?? '0') === '1' && ($type['ext'] ?? '0') !== '1' && ($type['int'] ?? '0') !== '1';
+	}
+
+	/**
 	 * Returns the first active site, used as the default when nothing else applies.
 	 */
 	public static function defaultSite(): ?array
