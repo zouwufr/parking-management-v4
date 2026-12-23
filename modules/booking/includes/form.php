@@ -426,8 +426,15 @@ class Form
 		);
 	}
 
+	/**
+	 * Left out when every active site is valet-only (see Site::isValetOnly()). Otherwise
+	 * always rendered, and form.js's refreshPassengers() hides it for the valet-only sites.
+	 */
 	private function pax(): string
 	{
+		if (array_filter(Site::activeOnly(), static fn(array $site): bool => !Site::isValetOnly($site)) === array()) {
+			return '';
+		}
 		$post = array_merge($_GET, $_POST);
 		return self::_row_field('nb_pax',
 			self::_label('nb_pax', esc_html__('Number of pax', 'parking-management')),

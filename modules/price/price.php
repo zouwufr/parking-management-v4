@@ -210,7 +210,7 @@ class Price implements IShortcode, IParkingmanagement
 				]);
 			}
 
-			$nb_pax = $this->getData($data, 'nb_pax');
+			$nb_pax = Site::passengers($site, $this->getData($data, 'nb_pax'));
 			if (!empty($nb_pax) && $nb_pax > 4) {
 				$extra = ($nb_pax - 4) * $this->get_extra_price($form['options']['shuttle']);
 				$price['total'] += $extra;

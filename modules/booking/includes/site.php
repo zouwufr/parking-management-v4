@@ -46,6 +46,25 @@ class Site
 	}
 
 	/**
+	 * Whether a site only sells valet parking. The car is collected at the airport, so
+	 * there is no shuttle: passengers are neither asked for, charged nor shown there.
+	 */
+	public static function isValetOnly(array $site): bool
+	{
+		$type = $site['type'] ?? array();
+		return ($type['valet'] ?? '0') === '1' && ($type['ext'] ?? '0') !== '1' && ($type['int'] ?? '0') !== '1';
+	}
+
+	/**
+	 * The number of passengers to price and store: always 1 on a valet-only site,
+	 * whatever was submitted, otherwise the submitted value unchanged.
+	 */
+	public static function passengers(?array $site, mixed $submitted): mixed
+	{
+		return $site !== null && self::isValetOnly($site) ? '1' : $submitted;
+	}
+
+	/**
 	 * Returns the first active site, used as the default when nothing else applies.
 	 */
 	public static function defaultSite(): ?array

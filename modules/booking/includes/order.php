@@ -112,6 +112,7 @@ class Order
 
 		$payment = new Payment($this->pm);
 		$payment->setSite($this->site);
+		$passengers = Site::passengers($this->site, $this->getData('nb_pax'));
 		$order = array(
 			'resauuid' => uniqid(),
 			'site_id' => $this->site_id,
@@ -132,8 +133,8 @@ class Order
 			'nb_jour' => $price['nb_jour'],
 			'nb_jour_offert' => '0',
 			'nb_personne' => serialize(array(
-					'aller' => $this->getData('nb_pax'),
-					'retour' => $this->getData('nb_pax')
+					'aller' => $passengers,
+					'retour' => $passengers
 				)
 			),
 			'destination_id' => !empty($this->getData('destination_id')) ? $this->getData('destination_id') : 0,

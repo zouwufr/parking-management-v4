@@ -74,6 +74,7 @@ namespace Booking {
 	class Site
 	{
 		public static function find(string $id): ?array { return $GLOBALS['site']; }
+		public static function passengers(?array $site, mixed $submitted): mixed { return $submitted; }
 	}
 }
 

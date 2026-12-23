@@ -194,6 +194,15 @@ document.addEventListener('DOMContentLoaded', function () {
 		$('#reservation').validate().element('#cgv_reservation');
 	}
 
+	// A site that only sells valet has no shuttle, so it doesn't ask for passengers (same rule
+	// as Site::isValetOnly()). Disabling the field also keeps it out of the validation and of
+	// the submitted data; its value is still there if the visitor switches back.
+	function refreshPassengers(site) {
+		const type = (site && site.type) || {};
+		const valetOnly = type.valet === '1' && type.ext !== '1' && type.int !== '1';
+		$('#nb_pax').prop('disabled', valetOnly).closest('.row').toggle(!valetOnly);
+	}
+
 	function applySite(siteId) {
 		const sites = external_object.sites || {};
 		const site = sites[siteId];
@@ -202,6 +211,7 @@ document.addEventListener('DOMContentLoaded', function () {
 		if (!site) {
 			setRadioHidden($typeIdRadios.closest('.radio'), false);
 			refreshParkingTypeOptions(null);
+			refreshPassengers(null);
 			refreshOptions(null);
 			refreshTermsAndConditions(null);
 			return;
@@ -224,6 +234,7 @@ document.addEventListener('DOMContentLoaded', function () {
 		}
 
 		refreshParkingTypeOptions(site);
+		refreshPassengers(site);
 		refreshOptions(site);
 		refreshTermsAndConditions(site);
 
