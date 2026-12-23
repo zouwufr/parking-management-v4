@@ -6,6 +6,7 @@ use Booking\Terminal;
 use ParkingManagement\Html;
 use ParkingManagement\Logger;
 use ParkingManagement\ParkingManagement;
+use ParkingManagement\SupabasePrice;
 use ParkingManagement\Template;
 
 class Pages
@@ -797,6 +798,11 @@ class Pages
 		$supabaseFields = [];
 		$supabaseFields[] = '<p class="description">' . esc_html__('The id of this location\'s row in Supabase\'s sites table (see the global Supabase settings). Leave empty to skip mirroring this site\'s reservations to Supabase.', 'parking-management') . '</p>';
 		$supabaseFields[] = self::_field("site-$id-supabase-site-id", 'location_field', "{$name}[supabase_site_id]", esc_html__('Supabase site id', 'parking-management'), $site['supabase_site_id'] ?? '');
+		$supabaseFields[] = self::_field_select("site-$id-price-source", 'location_field', "{$name}[price_source]", esc_html__('Price source', 'parking-management'), [
+			['value' => SupabasePrice::SOURCE_PARKINEO, 'label' => esc_html__('Parkineo', 'parking-management')],
+			['value' => SupabasePrice::SOURCE_COMPARE, 'label' => esc_html__('Parkineo, and log differences with Supabase', 'parking-management')],
+			['value' => SupabasePrice::SOURCE_SUPABASE, 'label' => esc_html__('Supabase (Parkineo if it does not answer)', 'parking-management')],
+		], SupabasePrice::source($site));
 		$contents[] = self::_fieldset(esc_html__('Supabase sync', 'parking-management'), ...$supabaseFields);
 
 		return implode(PHP_EOL, $contents);

@@ -18,6 +18,7 @@ use WP_REST_Request;
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "page.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "api.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "tariff_grid.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "supabase_price.php";
 
 
 class Price implements IShortcode, IParkingmanagement
@@ -228,6 +229,8 @@ class Price implements IShortcode, IParkingmanagement
 					'end_charge' => $night_end
 				]);
 			}
+
+			$price = SupabasePrice::apply($price, $site, $type_id, $parking_type, trim("$start $start_hour"), trim("$end $end_hour"), (int)$nb_pax);
 
 			$cancellation_insurance = $this->getData($data, 'cancellation_insurance');
 			if (!empty($cancellation_insurance) && ($cancellation_insurance == '1')) {
