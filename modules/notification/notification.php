@@ -4,6 +4,7 @@ namespace ParkingManagement;
 
 use Booking\Member;
 use Booking\Order;
+use Booking\OrderLink;
 use Booking\Site;
 use Booking\Vehicle;
 use Exception;
@@ -28,52 +29,113 @@ class Notification implements IShortcode
 	{
 		if (!array_key_exists('order_id', $_GET) || !is_numeric($_GET['order_id']))
 			return '';
+		$order_id = (int)$_GET['order_id'];
 		try {
-			$order = new Order();
-			$row = $order->read((int)$_GET['order_id']);
-			$site = Site::findByLegacySiteId($row['parking_id']) ?? Site::defaultSite();
-			if ($site === null) {
-				Logger::error("notification.shortcode", "no site could be resolved for this order");
-				return '';
-			}
-			if (Payment::validateOnPayment($site) && (!array_key_exists('from', $_GET) || $_GET['from'] != 'provider'))
-				return '';
-			$data = $this->getData($row, $site);
 			return match ($type) {
-				'confirmation' => $this->confirmation($data, $order, $site),
-				'cancellation' => $this->cancellation($data, $order, $site),
+				'confirmation' => $this->confirmationPage($order_id),
+				'cancellation' => $this->cancellationPage($order_id),
 				default => ''
 			};
 		} catch (Exception $e) {
-			Logger::error("notification.getData", $e->getMessage());
+			Logger::error("notification.shortcode", $e->getMessage());
 			return '';
 		}
 	}
 
-	public function confirmation(array $data, Order $order, array $site): string
+	/**
+	 * Reached after the booking, with a signed address, or on the way back from the payment. Never
+	 * changes the order, except to record the payment that Stripe confirms.
+	 *
+	 * @throws Exception
+	 */
+	private function confirmationPage(int $order_id): string
 	{
-		$tracking = '';
+		$order = new Order();
+		$site = $this->siteOf($order->read($order_id));
+		$payment = new Payment($this->pm);
+		$payment->setSite($site);
+		$payment->setOrderId($order_id);
+		$paid_amount = null;
+		$return = ($_GET['from'] ?? '') === 'provider';
+		if (!($return ? $payment->isReturn($paid_amount) : OrderLink::isValid($order_id, 'confirmation') && !Payment::validateOnPayment($site))) {
+			Logger::info("notification.confirmation", ['message' => 'address not accepted, nothing done', 'order_id' => $order_id]);
+			return '';
+		}
+		$row = $order->read($order_id);
+		$data = $this->getData($order_id, $row, $site);
+		if (!$this->isCurrent($row) || !self::once($order_id, $return ? 'paid' : 'confirmation'))
+			return '';
+		$this->confirmation($data, $site);
+		return $paid_amount > 0 ? $this->purchaseTracking($order_id, $paid_amount, $data['info_name']) : '';
+	}
+
+	/**
+	 * Reached with a signed address, from the provider's "back" link: the order waits for its payment.
+	 *
+	 * @throws Exception
+	 */
+	private function cancellationPage(int $order_id): string
+	{
+		if (!OrderLink::isValid($order_id, 'cancellation')) {
+			Logger::info("notification.cancellation", ['message' => 'address not accepted, nothing done', 'order_id' => $order_id]);
+			return '';
+		}
+		$order = new Order();
+		$row = $order->read($order_id);
+		$site = $this->siteOf($row);
+		// Once per order: the page left open must not undo what the staff did since
+		if (Payment::validateOnPayment($site) || !self::once($order_id, 'cancellation') || !$order->hold($order_id))
+			return '';
+		$template = str_replace(
+			'order_id={order_id}',
+			str_replace('&', '&amp;', OrderLink::query($order_id, 'payment')),
+			$site['mail_templates']['cancellation']['value']
+		);
+		$this->mail($site, $this->getData($order_id, $row, $site), esc_html__('Pending payment', 'parking-management'), $template);
+		return '';
+	}
+
+	/** Emails and texts the summary of an order. */
+	public function confirmation(array $data, array $site): void
+	{
 		try {
-			$payment = new Payment($this->pm);
-			$payment->setSite($site);
-			$payment->setOrderId((int)$_GET['order_id']);
-			$paid_amount = null;
-			if (!$payment->updatePaymentStatus($paid_amount))
-				$order->confirmed((int)$_GET['order_id']);
-			if ($paid_amount !== null && $paid_amount > 0)
-				$tracking = $this->purchaseTracking((int)$_GET['order_id'], $paid_amount, $data['info_name']);
 			$this->mail($site, $data, esc_html__('Summary of your order', 'parking-management'), $site['mail_templates']['confirmation']['value']);
 			$this->sms($site, $data, $site['sms_template']);
 		} catch (Exception $e) {
 			Logger::error("notification.confirmation", $e->getMessage());
 		}
-		return $tracking;
 	}
 
 	/**
-	 * GTM purchase event (container loaded by the GTM4WP plugin), emitted only once
-	 * Stripe has confirmed the session as paid. transaction_id lets GA4/Ads
-	 * deduplicate page reloads.
+	 * @throws Exception
+	 */
+	private function siteOf(array $order): array
+	{
+		return Site::findByLegacySiteId($order['parking_id']) ?? Site::defaultSite()
+			?? throw new Exception("no site could be resolved for this order");
+	}
+
+	/** Not cancelled, stay not over, and not paid long ago: the summary is still worth sending. */
+	private function isCurrent(array $order): bool
+	{
+		return (int)$order['annulation'] === 0
+			&& strtotime($order['arrivee'] . ' ' . $order['arrivee_heure']) > time()
+			&& ((float)$order['paye'] == 0 || strtotime($order['date_paiement']) > time() - 2 * 86400);
+	}
+
+	/** True the first time only, also when two visits arrive together: the name of an option is unique. */
+	private static function once(int $order_id, string $event): bool
+	{
+		global $wpdb;
+		return $wpdb->query($wpdb->prepare(
+			"INSERT IGNORE INTO `$wpdb->options` (`option_name`, `option_value`, `autoload`) VALUES (%s, %s, 'no')",
+			["pkmgmt_{$event}_{$order_id}", gmdate('Y-m-d H:i:s')]
+		)) !== 0;
+	}
+
+	/**
+	 * GTM purchase event (container loaded by the GTM4WP plugin), emitted once, when
+	 * Stripe has confirmed the session as paid.
 	 */
 	private function purchaseTracking(int $order_id, float $amount, string $item_name): string
 	{
@@ -92,17 +154,6 @@ class Notification implements IShortcode
 		if ($json === false)
 			return '';
 		return "<script>\nwindow.dataLayer = window.dataLayer || [];\ndataLayer.push({ ecommerce: null });\ndataLayer.push({ event: \"purchase\", ecommerce: {$json} });\n</script>";
-	}
-
-	private function cancellation(array $data, Order $order, array $site): string
-	{
-		try {
-			$order->cancel((int)$_GET['order_id']);
-			$this->mail($site, $data, esc_html__('Pending payment', 'parking-management'), $site['mail_templates']['cancellation']['value']);
-		} catch (Exception $e) {
-			Logger::error("notification.cancellation", $e->getMessage());
-		}
-		return '';
 	}
 
 	private function mail(array $site, array $data, string $subject, $template): void
@@ -138,12 +189,12 @@ class Notification implements IShortcode
 	/**
 	 * @throws Exception
 	 */
-	private function getData(array $order, array $site): array
+	private function getData(int $order_id, array $order, array $site): array
 	{
 		$memberInstance = new Member();
 		$member = $memberInstance->read($order['membre_id']);
 		$vehicleInstance = new Vehicle();
-		$vehicle = $vehicleInstance->read((int)$_GET['order_id']);
+		$vehicle = $vehicleInstance->read($order_id);
 
 		$info = $site['info'] ?? [];
 		$data = replacementData('member', $member);
@@ -151,7 +202,7 @@ class Notification implements IShortcode
 		$data = array_merge($data, replacementData('vehicle', $vehicle));
 		$data['order_depart_formated'] = DatesRange::convertDate($data['order_depart'] . ' ' . $data['order_depart_heure'], 'Y-m-d H:i:s', 'd MMMM y H:mm');
 		$data['order_arrivee_formated'] = DatesRange::convertDate($data['order_arrivee'] . ' ' . $data['order_arrivee_heure'], 'Y-m-d H:i:s', 'd MMMM y H:mm');
-		$data['order_id'] = $_GET['order_id'];
+		$data['order_id'] = $order_id;
 		$data['member_id'] = $order['membre_id'];
 		$data['info_name'] = $site['name'] ?? $this->pm->title;
 		$data['info_address'] = $info['address'] ?? '';

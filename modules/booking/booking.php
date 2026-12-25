@@ -6,6 +6,7 @@ use Booking\Form;
 use Booking\HomeForm;
 use Booking\Member;
 use Booking\Order;
+use Booking\OrderLink;
 use Booking\Site;
 use Booking\SupabaseSync;
 use Booking\Vehicle;
@@ -23,6 +24,7 @@ require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS .
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "form.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "home_form.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "member.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "order_link.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "order.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "vehicle.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "supabase_client.php";
@@ -138,14 +140,13 @@ class Booking implements IShortcode, IParkingManagement
 				Logger::debug('booking.record', ["order_id" => $order_id]);
 				$data = $this->getData($order_id, $member_id, $site ?? []);
 				$not = new Notification($this->pm);
-				$orderInstance = new Order();
-				$not->confirmation($data, $orderInstance, $site ?? []);
+				$not->confirmation($data, $site ?? []);
 				$payment->redirect();
 			}
 			if (!empty($site['form']['validation_page']['value']))
 				$page = $site['form']['validation_page']['value'];
 
-			wp_redirect($page . '?order_id=' . $order_id);
+			wp_redirect($page . '?' . OrderLink::query($order_id, 'confirmation'));
 			exit(0);
 
 		} catch (Exception $e) {

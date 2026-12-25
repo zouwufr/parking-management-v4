@@ -4,6 +4,7 @@ namespace Payment;
 
 use Booking\Member;
 use Booking\Order;
+use Booking\OrderLink;
 use Exception;
 use Mypos\IPC\Cart;
 use Mypos\IPC\Config;
@@ -80,8 +81,8 @@ class MyPos implements IPayment
 			$cart->add("Reservation du {$data['order']['depart']} au {$data['order']['arrivee']}", 1, $data['order']['total']);
 
 
-			$success_url = $this->properties['success_page']['value'] . '?from=provider&order_id=' . $this->order_id;
-			$cancel_url = $this->properties['cancel_page']['value'] . '?order_id=' . $this->order_id;
+			$success_url = $this->properties['success_page']['value'] . '?from=provider&' . OrderLink::query($this->order_id, 'provider');
+			$cancel_url = $this->properties['cancel_page']['value'] . '?' . OrderLink::query($this->order_id, 'cancellation');
 			$notify_url = home_url() . "/wp-json/pkmgmt/v1/mypos/ipn?order_id={$this->order_id}";
 			if ($this->properties['notification_url']['value'] !== '')
 				$notify_url = $this->properties['notification_url']['value'];

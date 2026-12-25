@@ -12,4 +12,12 @@ enum PaymentID: int
 	case MYPOS = 5;
 	case STRIPE = 12;
 
+	public static function fromProvider(string $provider): self
+	{
+		return match ($provider) {
+			'stripe' => self::STRIPE,
+			'mypos' => self::MYPOS,
+			default => self::PAYPLUG,
+		};
+	}
 }

@@ -2,6 +2,7 @@
 
 namespace Mypos;
 
+use Booking\OrderLink;
 use ParkingManagement\Html;
 
 class Page
@@ -9,8 +10,8 @@ class Page
 	private static function enqueue($amount, $order_id, $provider): void
 	{
 		$test_enabled = $provider['active-test'] === '1';
-		$success_url = $provider['properties']['success_page']['value'] . '?from=provider&order_id=' . $order_id;
-		$cancel_url = $provider['properties']['cancel_page']['value'] . '?order_id=' . $order_id;
+		$success_url = $provider['properties']['success_page']['value'] . '?from=provider&' . OrderLink::query($order_id, 'provider');
+		$cancel_url = $provider['properties']['cancel_page']['value'] . '?' . OrderLink::query($order_id, 'cancellation');
 		$notify_url = home_url() . "/wp-json/pkmgmt/v1/mypos/ipn";
 		if ($provider['properties']['notification_url']['value'] !== '')
 			$notify_url = $provider['properties']['notification_url']['value'];

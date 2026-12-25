@@ -3,6 +3,7 @@
 namespace ParkingManagement;
 
 use Booking\Order;
+use Booking\OrderLink;
 use Booking\Site;
 use Exception;
 use JetBrains\PhpStorm\NoReturn;
@@ -51,9 +52,16 @@ class Payment implements IShortcode, IParkingManagement
 		)
 			return '';
 		$this->order_id = (int)$_GET['order_id'];
-		$this->resolveSiteFromOrder();
+		// The links of the emails sent before these codes existed still open the payment, but its
+		// cancellation address then carries no code either
+		OrderLink::isValid($this->order_id, 'payment', 'confirmation');
+		$order = $this->resolveSiteFromOrder();
 		if (!$this->isEnabled())
 			return '';
+		if ($order !== null && Order::isPaid($order, PaymentID::fromProvider($this->provider)))
+			return '';
+		if ($order !== null && Order::isCancelled($order))
+			return esc_html__('This booking can no longer be paid online. Please contact us.', 'parking-management');
 		return match ($this->provider) {
 			'payplug', 'mypos', 'stripe' => $this->run_provider(),
 			default => sprintf('[parking-management type="payment" payment_provider="%s"]', $this->provider)
@@ -107,9 +115,9 @@ class Payment implements IShortcode, IParkingManagement
 	 * is reached outside the original booking request (payment page, provider
 	 * redirect back, webhook), where there is no `site_id` in the current request.
 	 */
-	private function resolveSiteFromOrder(): void
+	private function resolveSiteFromOrder(): ?array
 	{
-		$site = null;
+		$site = $row = null;
 		try {
 			$order = new Order();
 			$row = $order->read($this->order_id);
@@ -118,15 +126,20 @@ class Payment implements IShortcode, IParkingManagement
 			Logger::error('payment.resolveSiteFromOrder', $e->getMessage());
 		}
 		$this->setSite($site ?? Site::defaultSite() ?? []);
+		return $row;
 	}
 
 	/**
+	 * Whether the customer really comes back from the provider with this order. Stripe is asked, and
+	 * its payment recorded; the others notify the payment themselves and get a signed return address.
+	 *
 	 * @param float|null $paid_amount set to the amount the provider confirmed as paid, null otherwise
 	 */
-	public function updatePaymentStatus(?float &$paid_amount = null): bool
+	public function isReturn(?float &$paid_amount = null): bool
 	{
 		$paid_amount = null;
-		if ( ($this->provider !== 'stripe') || (empty($_GET['session_id']))) return false;
-		return Stripe::updatePaymentStatus($this->config, $this->order_id, $paid_amount);
+		if ($this->provider === 'stripe')
+			return !empty($_GET['session_id']) && Stripe::updatePaymentStatus($this->config, $this->order_id, $paid_amount);
+		return OrderLink::isValid($this->order_id, 'provider');
 	}
 }

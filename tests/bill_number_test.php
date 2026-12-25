@@ -67,6 +67,10 @@ namespace {
 
 		public function query(string $sql): int|false
 		{
+			if (preg_match("/^UPDATE `tbl_commande` SET `facture_id` = '(\w+)', .* `id_commande` = (\d+) /s", $sql, $m)) {
+				$this->orders[$m[2]] = ['facture_id' => $m[1], 'paye' => 45, 'status' => 2, 'paiement_id' => 12] + $this->orders[$m[2]];
+				return 1;
+			}
 			$first = preg_match("/^INSERT IGNORE INTO `tbl_compteur_facture` \(`prefixe`, `dernier`\)\s+SELECT '(\w+)', .* WHERE LEFT\(`facture_id`, 11\) = '\\1' AND/s", $sql, $m);
 			if (!$first && !preg_match("/^UPDATE `tbl_compteur_facture` SET `dernier` = LAST_INSERT_ID\(`dernier` \+ 1\) WHERE `prefixe` = '(\w+)'$/", $sql, $m)) {
 				throw new LogicException("unexpected query: $sql");
@@ -101,13 +105,13 @@ namespace {
 
 		public function get_row(string $sql, string $output = ''): ?array
 		{
-			return preg_match('/^SELECT `facture_id` .* = (\d+)$/', $sql, $m) ? $this->orders[$m[1]] ?? null : null;
+			return preg_match('/^SELECT `(?:facture_id|resauuid)` ?.* `id_commande` = (\d+)$/s', $sql, $m) ? $this->orders[$m[1]] ?? null : null;
 		}
 
 		public function insert(string $table, array $row): int
 		{
 			$this->insert_id = $this->lastInsertId = ++$this->lastId;
-			$this->orders[$this->lastId] = $row + ['facture_id' => 'NUL000000000'];
+			$this->orders[$this->lastId] = $row + ['facture_id' => 'NUL000000000', 'paye' => 0, 'paiement_id' => 0, 'date_paiement' => '', 'annulation' => 0];
 			return 1;
 		}
 
@@ -125,6 +129,7 @@ namespace {
 	foreach (glob(__DIR__ . '/../modules/booking/types/*.php') as $file) {
 		require_once $file;
 	}
+	require __DIR__ . '/../modules/booking/includes/order_link.php';
 	require __DIR__ . '/../modules/booking/includes/order.php';
 
 	use Booking\Order;

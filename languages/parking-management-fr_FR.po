@@ -436,6 +436,10 @@ msgstr "Payer et valider"
 msgid "Pending payment"
 msgstr "En attente de paiement"
 
+#: modules/payment/payment.php:64
+msgid "This booking can no longer be paid online. Please contact us."
+msgstr "Cette réservation ne peut plus être payée en ligne. Merci de nous contacter."
+
 #: includes/template.php:213
 #: load.php:516
 #, php-format

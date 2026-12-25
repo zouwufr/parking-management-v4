@@ -4,7 +4,7 @@ namespace Payment;
 
 use Booking\Member;
 use Booking\Order;
-use Booking\OrderStatus;
+use Booking\OrderLink;
 use Exception;
 use JetBrains\PhpStorm\NoReturn;
 use ParkingManagement\API\StripeAPI;
@@ -50,7 +50,11 @@ class Stripe implements IPayment
 	}
 
 	/**
+	 * Records the payment of the Stripe session named in the address, when Stripe says that it was
+	 * made for this order, by this site, and paid.
+	 *
 	 * @param float|null $paid_amount set to the amount Stripe confirmed as paid, null when not paid
+	 * @return bool whether Stripe confirmed the payment, already recorded or not
 	 */
 	public static function updatePaymentStatus($config, $order_id, ?float &$paid_amount = null): bool
 	{
@@ -67,32 +71,28 @@ class Stripe implements IPayment
 			$stripe = new StripeClient($secretKey);
 			$session = $stripe->checkout->sessions->retrieve($session_id);
 
-			// Verify the session metadata matches the expected order to prevent tampering
+			// Verify that the session was made for this order and brings back to this site
 			if (
 				!isset($session->metadata['id_commande']) ||
-				(int)$session->metadata['id_commande'] !== (int)$order_id
+				(int)$session->metadata['id_commande'] !== (int)$order_id ||
+				wp_parse_url((string)$session->success_url, PHP_URL_HOST) !== wp_parse_url($properties['success_page']['value'], PHP_URL_HOST)
 			) {
 				Logger::warning("stripe.updatePaymentStatus", ["message" => "session metadata mismatch", "order_id" => $order_id]);
 				return false;
 			}
 
 			$amount = $session->amount_total / 100;
-			$payment_id = PaymentID::STRIPE;
-			if ($session->payment_status != 'paid') {
-				$payment_id = PaymentID::UNKNOWN;
-				$amount = 0;
-			}
 			Logger::debug('stripe.updatePaymentStatus', [
 				'session_id' => $session_id,
 				'payment_status' => $session->payment_status,
 				'amount' => $amount,
-				'payment_id' => $payment_id
 			]);
+			if ($session->payment_status != 'paid')
+				return false;
 			$order = new Order();
-			$order->update_payment($order_id, date('Y-m-d H:i:s'), $amount, $payment_id);
-			Logger::info("stripe.updatePaymentStatus", "update payment status recorded");
-			if ($payment_id === PaymentID::STRIPE)
-				$paid_amount = (float)$amount;
+			// Normally recorded within seconds. An older link that comes back was paid before its session expired
+			$order->update_payment($order_id, date('Y-m-d H:i:s', min(time(), $session->expires_at)), $amount, PaymentID::STRIPE);
+			$paid_amount = (float)$amount;
 			return true;
 		} catch (Exception|ApiErrorException $e) {
 			$message = [
@@ -125,7 +125,7 @@ class Stripe implements IPayment
 			$customer = $this->getOrCreateClient($secretKey, $data);
 			Logger::debug("stripe.initPayment", ['customer' => $customer]);
 			$success_url = $this->properties['success_page']['value'] . "?from=provider&order_id={$this->order_id}" . '&session_id={CHECKOUT_SESSION_ID}';
-			$cancel_url = $this->properties['cancel_page']['value'] . "?order_id={$this->order_id}";
+			$cancel_url = $this->properties['cancel_page']['value'] . "?" . OrderLink::query($this->order_id, 'cancellation');
 			$stripe = new StripeClient($secretKey);
 			$checkout_session = $stripe->checkout->sessions->create([
 				'customer' => $customer->id,
