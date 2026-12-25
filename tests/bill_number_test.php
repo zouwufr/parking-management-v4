@@ -1,7 +1,8 @@
 <?php
 // Run: php tests/bill_number_test.php  (exit code 0 = all passed)
-// Covers Booking\Order's bill numbers: never given twice, whatever is deleted or booked at
-// the same moment. The database is a fake that knows the few queries used here.
+// Covers Booking\Order's bill numbers: one daily series per airport, shared with parkineo.com,
+// never the same number twice, whatever is deleted or booked at the same moment. The database
+// is a fake that knows the few queries used here.
 
 namespace ParkingManagement {
 	class Logger
@@ -31,6 +32,11 @@ namespace ParkingManagement {
 	enum PaymentID: int { case STRIPE = 12; }
 }
 
+namespace Booking {
+	/** The clock of the tests. */
+	function time(): int { return $GLOBALS['now']; }
+}
+
 namespace ParkingManagement\database {
 	class database
 	{
@@ -47,8 +53,8 @@ namespace {
 		public string $last_error = '';
 		public int $insert_id = 0;
 		public array $orders = [];
-		/** tbl_compteur_facture, null = migration not run. */
-		public ?array $counters = ['ORY' => 50000, 'CDG' => 50000];
+		/** tbl_compteur_facture, null = no such table. */
+		public ?array $counters = [];
 		/** Called once, just before the next number is taken: another site booking at that moment. */
 		public ?Closure $meanwhile = null;
 		private int $lastId = 0;
@@ -61,16 +67,25 @@ namespace {
 
 		public function query(string $sql): int|false
 		{
-			if (!preg_match("/^UPDATE `tbl_compteur_facture` SET `dernier` = LAST_INSERT_ID\(`dernier` \+ 1\) WHERE `prefixe` = '(\w+)'$/", $sql, $m)) {
+			$first = preg_match("/^INSERT IGNORE INTO `tbl_compteur_facture` \(`prefixe`, `dernier`\)\s+SELECT '(\w+)', .* WHERE LEFT\(`facture_id`, 11\) = '\\1' AND/s", $sql, $m);
+			if (!$first && !preg_match("/^UPDATE `tbl_compteur_facture` SET `dernier` = LAST_INSERT_ID\(`dernier` \+ 1\) WHERE `prefixe` = '(\w+)'$/", $sql, $m)) {
 				throw new LogicException("unexpected query: $sql");
 			}
 			if ($meanwhile = $this->meanwhile) {
 				$this->meanwhile = null;
-				$meanwhile();
+				$meanwhile($first ? 'first of the day' : 'next');
 			}
 			if ($this->counters === null) {
 				$this->last_error = "Table 'tbl_compteur_facture' doesn't exist";
 				return false;
+			}
+			if ($first) {
+				if (isset($this->counters[$m[1]])) {
+					return 0;
+				}
+				$given = array_filter(array_column($this->orders, 'facture_id'), static fn(string $n): bool => preg_match("/^$m[1]\d{3}$/", $n) === 1);
+				$this->counters[$m[1]] = max([0, ...array_map(static fn(string $n): int => (int)substr($n, 11), $given)]);
+				return 1;
 			}
 			if (!isset($this->counters[$m[1]])) {
 				return 0;
@@ -132,38 +147,77 @@ namespace {
 	};
 	$number = static fn(int $id): string => $GLOBALS['conn']->orders[$id]['facture_id'];
 
+	/** What parkineo.com does for its own orders, with the same table. */
+	$parkineo = static function (string $prefix) use (&$conn): string {
+		$conn->counters[$prefix] = ($conn->counters[$prefix] ?? 0) + 1;
+		$conn->insert('tbl_commande', ['facture_id' => $prefix . sprintf('%03d', $conn->counters[$prefix])]);
+		return end($conn->orders)['facture_id'];
+	};
+	$at = static function (string $utc): void { $GLOBALS['now'] = (new DateTimeImmutable($utc, new DateTimeZone('UTC')))->getTimestamp(); };
+	$at('2026-12-26 10:00:00');
+
 	$conn = new wpdb();
 	$first = $book();
 	$second = $book();
-	$check('two bookings follow each other', [$number($first), $number($second)], ['ORY000050001', 'ORY000050002']);
-	$check('each airport has its own numbers', $number($book('roissy')), 'CDG000050001');
+	$check('the first booking of the day starts the series', [$number($first), $number($second)], ['ORY20261226001', 'ORY20261226002']);
+	$check('each airport has its own series', $number($book('roissy')), 'CDG20261226001');
+	$check('parkineo.com goes on with the same series', $parkineo('ORY20261226'), 'ORY20261226003');
+	$check('and so does the next site', $number($book()), 'ORY20261226004');
 
 	unset($conn->orders[$second]);
-	$check('last order deleted: its number is not given again', $number($book()), 'ORY000050003');
-	unset($conn->orders[$first]);
-	$check('older order deleted', $number($book()), 'ORY000050004');
+	$check('order deleted: its number is not given again', $number($book()), 'ORY20261226005');
+	array_pop($conn->orders);
+	$check('last order deleted', $number($book()), 'ORY20261226006');
 
 	$other = null;
 	$conn->meanwhile = function () use ($book, &$other): void { $other = $book(); };
 	$mine = $book();
-	$check('two bookings at the same moment', [$number($other), $number($mine)], ['ORY000050005', 'ORY000050006']);
+	$check('two bookings at the same moment', [$number($other), $number($mine)], ['ORY20261226007', 'ORY20261226008']);
 
 	$paid = $book();
 	$before = $conn->counters;
-	(new Order())->update_payment($paid, '2026-12-25 10:00:00', 45, PaymentID::STRIPE);
-	(new Order())->update_payment($paid, '2026-12-25 10:00:00', 45, PaymentID::STRIPE);
-	$check('a payment keeps the number', [$number($paid), $conn->counters], ['ORY000050007', $before]);
+	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE);
+	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE);
+	$check('a payment keeps the number', [$number($paid), $conn->counters], ['ORY20261226009', $before]);
 	$conn->orders[$paid]['facture_id'] = 'ORY000016369';
-	(new Order())->update_payment($paid, '2026-12-25 10:00:00', 45, PaymentID::STRIPE);
+	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE);
 	$check('an old number is kept', $number($paid), 'ORY000016369');
+
+	// The first number of the day, taken by two sites at the same moment
+	foreach (['parkineo.com' => $parkineo, 'another WordPress site' => static fn(): string => $number($book())] as $who => $them) {
+		$conn = new wpdb();
+		$theirs = null;
+		$conn->meanwhile = function () use (&$theirs, $them, $conn): void {
+			// Our first UPDATE has found no row yet: they come in before we create it
+			$conn->meanwhile = function (string $query) use (&$theirs, $them): void { $theirs = [$query, $them('ORY20261226')]; };
+		};
+		$mine = $book();
+		$check("first of the day with $who", [$theirs, $number($mine)], [['first of the day', 'ORY20261226001'], 'ORY20261226002']);
+	}
+
+	// Numbers given today before the table was used
+	$conn = new wpdb();
+	foreach (['ORY20261226004', 'ORY20261225099', 'ORY000016369', 'CDG20261226050', 'NUL000000000'] as $old) {
+		$conn->insert('tbl_commande', ['facture_id' => $old]);
+	}
+	$check('the series goes on after the numbers of the day', $number($book()), 'ORY20261226005');
+
+	// The day is the one in Paris, in winter and in summer
+	$conn = new wpdb();
+	foreach (['2026-12-26 22:59:59' => 'ORY20261226001', '2026-12-26 23:00:00' => 'ORY20261227001', '2026-12-27 00:30:00' => 'ORY20261227002',
+		'2027-07-14 21:59:59' => 'ORY20270714001', '2027-07-14 22:00:00' => 'ORY20270715001', '2026-12-31 23:00:00' => 'ORY20270101001'] as $utc => $expected) {
+		$at($utc);
+		$check("$utc UTC", $number($book()), $expected);
+	}
+	$at('2026-12-26 10:00:00');
 	$check('no error so far', Logger::$errors, []);
 
-	foreach (['table missing' => null, 'prefix missing' => []] as $label => $counters) {
+	foreach (['no table' => null, '999 numbers given today' => ['ORY20261226' => 999]] as $label => $counters) {
 		$conn->counters = $counters;
 		Logger::$errors = [];
 		$ids = [$book(), $book()];
 		$check("$label: the order id is used", array_map($number, $ids), array_map(static fn(int $id): string => sprintf('ORY%09d', $id), $ids));
-		$check("$label: logged", Logger::$errors, ['order.nextBillNumber', 'order.nextBillNumber']);
+		$check("$label: logged", array_map(static fn($e) => is_array($e) ? 'array' : $e, Logger::$errors), ['order.nextBillNumber', 'order.nextBillNumber']);
 	}
 
 	echo $failures === 0 ? "All tests passed\n" : "$failures failed\n";
