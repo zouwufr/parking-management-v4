@@ -354,11 +354,31 @@ class Order
 
 		$site = self::getIATAbyAirport(self::getSiteID(strtolower($this->airport)));
 		$aita = $site->name;
-		$query = "SELECT count(*) AS num FROM `tbl_commande` WHERE `facture_id` LIKE '$aita%'";
 
-		$row = $this->conn->get_row($this->conn->prepare($query), ARRAY_A);
+		return $aita . str_pad((string)($this->nextBillNumber($aita) ?? $id), 9, '0', STR_PAD_LEFT);
+	}
 
-		return ($aita . str_pad((int)($row['num']) + 1, 9, 0, STR_PAD_LEFT));
+	/**
+	 * Next number of the counter shared by all the sites (parkineo
+	 * sql/07-compteur-factures.sql). The counter only goes up, so the number of a
+	 * deleted order is never given again, and one statement both takes the number and
+	 * remembers it for this connection, so two simultaneous bookings can't get the same.
+	 *
+	 * Null when the counter can't be used (migration not run yet): the booking goes on
+	 * with its order id as number, which is unique too.
+	 */
+	private function nextBillNumber(string $prefix): ?int
+	{
+		$updated = $this->conn->query($this->conn->prepare(
+			"UPDATE `tbl_compteur_facture` SET `dernier` = LAST_INSERT_ID(`dernier` + 1) WHERE `prefixe` = %s",
+			[$prefix]
+		));
+		$number = $updated === 1 ? (int)$this->conn->get_var("SELECT LAST_INSERT_ID()") : 0;
+		if ($number > 0) {
+			return $number;
+		}
+		Logger::error("order.nextBillNumber", ['message' => "no usable counter for $prefix in tbl_compteur_facture, using the order id", 'error' => $this->conn->last_error]);
+		return null;
 	}
 
 	public static function nbRealDay($start, $end): int
