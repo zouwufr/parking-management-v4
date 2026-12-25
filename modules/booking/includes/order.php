@@ -3,6 +3,8 @@
 namespace Booking;
 
 use DateTime;
+use DateTimeImmutable;
+use DateTimeZone;
 use Exception;
 use InvalidArgumentException;
 use ParkingManagement\Booked;
@@ -354,11 +356,46 @@ class Order
 
 		$site = self::getIATAbyAirport(self::getSiteID(strtolower($this->airport)));
 		$aita = $site->name;
-		$query = "SELECT count(*) AS num FROM `tbl_commande` WHERE `facture_id` LIKE '$aita%'";
 
-		$row = $this->conn->get_row($this->conn->prepare($query), ARRAY_A);
+		return $this->nextBillNumber($aita) ?? $aita . str_pad((string)$id, 9, '0', STR_PAD_LEFT);
+	}
 
-		return ($aita . str_pad((int)($row['num']) + 1, 9, 0, STR_PAD_LEFT));
+	/**
+	 * Next number of the daily series shared by parkineo.com and all the WordPress sites:
+	 * airport + day in Paris + 3 digits (ORY20261226001). Same rules as parkineo's
+	 * nouveauNumeroFacture(), which uses the same table (sql/07-compteur-factures.sql).
+	 * The counter only goes up, so the number of a deleted order is never given again, and
+	 * one statement both takes the number and remembers it for this connection, so two
+	 * simultaneous bookings can't get the same. The first number of the day, on whichever
+	 * site, creates the row, from the highest number already given that day.
+	 *
+	 * Null when the counter can't be used (no table, or 999 numbers given: facture_id holds
+	 * 14 characters): the booking goes on with its order id, which is unique too.
+	 */
+	private function nextBillNumber(string $iata): ?string
+	{
+		$day = (new DateTimeImmutable('@' . time()))->setTimezone(new DateTimeZone('Europe/Paris'))->format('Ymd');
+		$prefix = $iata . $day;
+		$next = $this->conn->prepare(
+			"UPDATE `tbl_compteur_facture` SET `dernier` = LAST_INSERT_ID(`dernier` + 1) WHERE `prefixe` = %s",
+			[$prefix]
+		);
+		$updated = $this->conn->query($next);
+		if ($updated === 0) {
+			$this->conn->query($this->conn->prepare(
+				"INSERT IGNORE INTO `tbl_compteur_facture` (`prefixe`, `dernier`)
+				SELECT %s, COALESCE(MAX(CAST(SUBSTR(`facture_id`, 12) AS UNSIGNED)), 0)
+				  FROM `tbl_commande` WHERE LEFT(`facture_id`, 11) = %s AND `facture_id` REGEXP '^[A-Z]{3}[0-9]{11}$'",
+				[$prefix, $prefix]
+			));
+			$updated = $this->conn->query($next);
+		}
+		$number = $updated === 1 ? (int)$this->conn->get_var("SELECT LAST_INSERT_ID()") : 0;
+		if ($number > 0 && $number <= 999) {
+			return $prefix . str_pad((string)$number, 3, '0', STR_PAD_LEFT);
+		}
+		Logger::error("order.nextBillNumber", ['message' => "no usable counter for $prefix in tbl_compteur_facture, using the order id", 'error' => $this->conn->last_error]);
+		return null;
 	}
 
 	public static function nbRealDay($start, $end): int

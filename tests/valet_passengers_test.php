@@ -66,8 +66,9 @@ namespace {
 
 		public function prepare(string $sql, ...$args): string { return $sql; }
 		public function get_col(string $sql): array { return [serialize($GLOBALS['grid'])]; }
-		public function get_row(string $sql, string $output = ''): ?array { return str_contains($sql, 'count(*)') ? ['num' => 0] : null; }
-		public function get_var(string $sql): ?string { return null; }
+		public function get_row(string $sql, string $output = ''): ?array { return null; }
+		public function get_var(string $sql): ?string { return $sql === 'SELECT LAST_INSERT_ID()' ? '1' : null; }
+		public function query(string $sql): int { return 1; }
 		public function insert(string $table, array $row): int { $this->rows[$table] = $row; return 1; }
 		public function update(): int { return 1; }
 	}
