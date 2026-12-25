@@ -82,7 +82,7 @@ $site();
 [$id, $url] = $book();
 $s = $session();
 $check('booking: sent to Stripe, one summary', [$url, $state($id), $GLOBALS['sent']], [$s->url, $waiting, $both]);
-$check('its number comes from the counter', $row($id)['facture_id'], 'ORY000050001');
+$check('its number is the first of the daily series', preg_match('/^ORY20\d{6}001$/', $row($id)['facture_id']), 1);
 $check('back before paying, with the return address: nothing', [$open($success($s)), $state($id)], [['', []], $waiting]);
 $s->payment_status = 'paid';
 $webhook($s, time() - 5);
