@@ -95,11 +95,12 @@ class StripeAPI extends API
 					$order_id = (int)$session->metadata['id_commande'];
 					$order = new Order();
 					if ($session->payment_status == 'paid') {
-						$payment_date = $date = date('Y-m-d H:i:s');
+						// The date of the payment, not of a later resend of this notification
+						$payment_date = date('Y-m-d H:i:s', $event->created);
 						$amount = $session->amount_total / 100;
 						$payment_id = PaymentID::STRIPE;
-						$order->update_payment((int)$order_id, $payment_date, $amount, $payment_id);
-						Logger::info("stripe.api.create_item", "record payment status recorded");
+						if ($order->update_payment((int)$order_id, $payment_date, $amount, $payment_id))
+							Logger::info("stripe.api.create_item", "record payment status recorded");
 					}
 				}
 			}

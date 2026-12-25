@@ -436,6 +436,10 @@ msgstr ""
 msgid "Pending payment"
 msgstr ""
 
+#: modules/payment/payment.php:64
+msgid "This booking can no longer be paid online. Please contact us."
+msgstr ""
+
 #: includes/template.php:213
 #: load.php:516
 #, php-format

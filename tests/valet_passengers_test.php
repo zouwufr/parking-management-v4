@@ -95,7 +95,7 @@ namespace {
 	foreach (glob(__DIR__ . '/../modules/booking/types/*.php') as $file) {
 		require_once $file;
 	}
-	foreach (['site', 'order', 'vehicle', 'form'] as $file) {
+	foreach (['site', 'order_link', 'order', 'vehicle', 'form'] as $file) {
 		require __DIR__ . "/../modules/booking/includes/$file.php";
 	}
 	require __DIR__ . '/../modules/price/price.php';

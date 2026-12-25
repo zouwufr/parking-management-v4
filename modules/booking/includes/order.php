@@ -25,6 +25,12 @@ class Order
 	private ParkingManagement $pm;
 
 	private bool|wpdb $conn;
+	/**
+	 * `annulation` of an order waiting for its payment. Everything that reads this column only
+	 * tells 0 from the rest, and the staff write 1: a payment brings back this value only.
+	 */
+	private const ON_HOLD = 2;
+
 	public const PhoneCountry = array(
 		1 => array('id' => 1, 'initial' => 'FR', 'pays' => 'France', 'prefix' => '0033', 'size' => 13, 'min' => '0', 'before' => '0'),
 		2 => array('id' => 2, 'initial' => 'BE', 'pays' => 'Belgium', 'prefix' => '0032', 'size' => 13, 'min' => '0', 'before' => ''),
@@ -181,6 +187,7 @@ class Order
 			throw new Exception(__("fail to create order", 'parking-management'));
 		}
 		Logger::info("order.create", ['id' => $id]);
+		OrderLink::allow($id);
 		// may be useless
 		$payment->setOrderId($id);
 		$order['remarque'] = sansAccent("Commande Parking " . $this->airport . " / Destination : " . $this->getData('destination') . " / Reference : " . $id);
@@ -206,8 +213,9 @@ class Order
 		$query = 'SELECT `resauuid`, `site_id`, `parking_id`,  `date`, `membre_id`
 		    , `telephone`, `facture_id`, `facturation`, `depart`, `depart_heure`, `arrivee`
 		    , `arrivee_heure`, `nb_jour`, `nb_jour_offert`, `nb_personne`
-		    , `destination_id`, `terminal`, `remarque`, `total`, `grille_tarifaire`, `tva`
-		    , `tva_transport`, `coupon_id`, `recherche`, `status`
+		    , `destination_id`, `terminal`, `remarque`, `total`, `paye`, `date_paiement`, `paiement_id`
+		    , `grille_tarifaire`, `tva`
+		    , `tva_transport`, `coupon_id`, `recherche`, `status`, `annulation`
 		    , `nb_retard`
 		    , `ip`, `host`, `referer` FROM `tbl_commande` WHERE `id_commande` = %d';
 		$result = $this->conn->get_row($this->conn->prepare($query, [$order_id]), ARRAY_A);
@@ -217,73 +225,76 @@ class Order
 		return $result;
 	}
 
+	/** Same rule as parkineo's own Stripe page: paid or over, whatever part of the total was paid on site before. */
+	public static function isPaid(array $order, PaymentID $payment_id): bool
+	{
+		return (int)$order['status'] >= OrderStatus::PAID->value
+			|| ((float)$order['paye'] > 0
+				&& ((int)$order['paiement_id'] === $payment_id->value || (float)$order['paye'] >= (float)$order['total']));
+	}
+
+	/** Cancelled for good, by the staff: not merely waiting for its payment, see hold(). */
+	public static function isCancelled(array $order): bool
+	{
+		return !in_array((int)$order['annulation'], [0, self::ON_HOLD], true);
+	}
+
 	/**
+	 * Records a payment, once: when its notification or its return page comes again, the order
+	 * keeps its dates, its number and its payment. An order on hold is live again; one that the
+	 * staff cancelled stays cancelled.
+	 *
+	 * @return bool whether this call recorded the payment
 	 * @throws Exception
 	 */
-	public function update_payment(int $order_id, string $payment_date, float $amount, PaymentID $payment_id): void
+	public function update_payment(int $order_id, string $payment_date, float $amount, PaymentID $payment_id): bool
 	{
+		$order = $this->read($order_id);
+		if ($amount <= 0 || self::isPaid($order, $payment_id)) {
+			if ($amount > 0 && (int)$order['paiement_id'] !== $payment_id->value)
+				Logger::error("order.update_payment", ['message' => 'online payment received for an order already paid another way, or over: check for a double payment', 'order_id' => $order_id]);
+			return false;
+		}
 		$bill_id = $this->getBillID($order_id);
-		$date = date('Y-m-d H:i:s');
-		if ($this->conn->update(
-			'tbl_commande',
+		// The state just read is part of the condition: of two simultaneous calls, only one records
+		$recorded = $this->conn->query($this->conn->prepare(
+			"UPDATE `tbl_commande` SET `facture_id` = %s, `paye` = %f, `date_paiement` = %s, `paiement_id` = %d, `status` = %d, `date` = %s,
+				`annulation` = CASE WHEN `annulation` = %d THEN 0 ELSE `annulation` END
+			WHERE `id_commande` = %d AND `status` = %d AND `paiement_id` = %d AND `date_paiement` = %s",
 			[
-				'facture_id' => $bill_id,
-				'paye' => $amount,
-				'date_paiement' => $payment_date,
-				'paiement_id' => $payment_id->value,
-				'status' => OrderStatus::PAID->value,
-				'date' => $date,
-			],
-			[
-				'id_commande' => $order_id
+				$bill_id, $amount, $payment_date, $payment_id->value, OrderStatus::PAID->value, $payment_date,
+				self::ON_HOLD,
+				$order_id, $order['status'], $order['paiement_id'], $order['date_paiement'],
 			]
-		) === false) {
+		));
+		if ($recorded === false) {
 			Logger::error("order.update_payment", ['message' => $this->conn->last_error, 'params' => $order_id]);
 			throw new Exception("payment order update failed");
 		}
-
-	}
-
-	/**
-	 * @throws Exception
-	 */
-	public function confirmed(int $order_id): void
-	{
-		$order = $this->read($order_id);
-		if ($order['status'] === OrderStatus::PAID->value)
-			return;
-		if ( $this->conn->update(
-			'tbl_commande',
-			[
-				'annulation' => 0,
-				'status' => OrderStatus::CONFIRMED->value,
-			],
-			[
-				'id_commande' => $order_id
-			]
-		) === false) {
-			Logger::error("order.confirmed", ['message' => $this->conn->last_error, 'params' => $order_id]);
-			throw new Exception("order confirmation failed");
+		if ($recorded && self::isCancelled($order)) {
+			Logger::error("order.update_payment", ['message' => 'payment received for a cancelled order, which stays cancelled: refund it or restore the order', 'order_id' => $order_id]);
 		}
+		return $recorded > 0;
 	}
 
 	/**
+	 * Puts on hold an order that still waits for its payment: nothing paid, no way of paying
+	 * recorded by the staff, stay not started. It shows as cancelled until it is paid.
+	 *
+	 * @return bool whether the order was put on hold
 	 * @throws Exception
 	 */
-	public function cancel(int $order_id): void
+	public function hold(int $order_id): bool
 	{
-		if ($this->conn->update(
-			'tbl_commande',
-			[
-				'annulation' => 1,
-				'status' => OrderStatus::CONFIRMED->value,
-			],
-			[
-				'id_commande' => $order_id
-			]
-		) === false)
+		$held = $this->conn->query($this->conn->prepare(
+			"UPDATE `tbl_commande` SET `annulation` = %d
+			WHERE `id_commande` = %d AND `annulation` = 0 AND `status` < %d AND `paye` = 0 AND `paiement_id` = 0
+				AND CONCAT(`depart`, ' ', `depart_heure`) > %s",
+			[self::ON_HOLD, $order_id, OrderStatus::PAID->value, date('Y-m-d H:i:s')]
+		));
+		if ($held === false)
 			throw new Exception("order cancellation failed: {$this->conn->last_error}");
-
+		return $held > 0;
 	}
 
 	/**
