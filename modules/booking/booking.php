@@ -128,8 +128,8 @@ class Booking implements IShortcode, IParkingManagement
 			$vehicle->create($order_id);
 
 			$site = Site::current();
-			// Best-effort mirror to Supabase - never blocks or fails the booking itself,
-			// see SupabaseSync::pushOrder().
+			// Best-effort mirror to Supabase - never fails the booking itself, see
+			// SupabaseSync::pushOrder().
 			SupabaseSync::pushOrder($order_id, $site ?? []);
 
 			$payment = new Payment($this->pm);

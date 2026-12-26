@@ -47,6 +47,7 @@ class Template
 		return array(
 			'url' => "",
 			'key' => "",
+			'website_key' => "",
 		);
 	}
 
