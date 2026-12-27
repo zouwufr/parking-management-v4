@@ -226,6 +226,20 @@ $check('PayPlug: return without code: nothing', $open("$home/paid/?from=provider
 $check('PayPlug: return: summary, once', [$open($hosted['return_url']), $open($hosted['return_url']), $state($id)], [['', $both], ['', []], [0, 2, 45, 3]]);
 [$id] = $book();
 $check('PayPlug: left the payment', [$open($payplug['hosted_payment']['cancel_url']), $state($id)], [['', ['Pending payment']], $held]);
+// --- An order that can't be read is not an order that doesn't exist
+$read = function (int $id): string {
+	try {
+		return (new Order())->read($id)['facture_id'];
+	} catch (Exception $e) {
+		return $e->getMessage();
+	}
+};
+$check('no such order', $read(987654), 'Order not found with id: 987654');
+$refused = ['tbl_commande' => [1040]];
+$check('refused by the server', $read($id), "Order $id could not be read: MySQL error 1040");
+$refused = [];
+$check('... then read', strlen($read($id)), 14);
+
 $check('no other error', array_values(preg_grep('/stays cancelled|double payment/', Logger::$errors, PREG_GREP_INVERT)), []);
 
 echo $failures === 0 ? "All tests passed ($checks checks)\n" : "$failures of $checks failed\n";

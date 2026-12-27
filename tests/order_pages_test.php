@@ -42,7 +42,13 @@ namespace ParkingManagement\database {
 		public static function hasColumn(object $conn, string $table, string $column): bool { return !in_array($column, $GLOBALS['missing'] ?? [], true); }
 		public static function lockName(string $subject): string { return 'pkmgmt_' . sha1($subject); }
 		public static function errno(object $conn): int { return $conn->errno; }
+		public static function failure(object $conn): ?int { return $conn->ready && $conn->last_error === '' ? null : $conn->errno; }
 	}
+}
+
+namespace Booking {
+	/** Kept for the test to run, as PHP does at the end of a request. */
+	function register_shutdown_function(callable $do): void { $GLOBALS['at_the_end'][] = $do; }
 }
 
 namespace PHPMailer\PHPMailer {
@@ -217,7 +223,7 @@ namespace {
 
 		public function get_row(string $sql, string $output = ''): ?array
 		{
-			return $this->pdo->query($this->sql($sql))->fetch(PDO::FETCH_ASSOC) ?: null;
+			return $this->answer(fn() => $this->pdo->query($this->sql($sql))->fetch(PDO::FETCH_ASSOC) ?: null, null);
 		}
 
 		public function get_results(string $sql, string $output = ''): array { return $this->answer(fn() => $this->pdo->query($this->sql($sql))->fetchAll(PDO::FETCH_ASSOC), []); }
@@ -299,7 +305,7 @@ namespace {
 		$wpdb->pdo->sqliteCreateFunction('LAST_INSERT_ID', function (int ...$n) use (&$last): int { return $last = $n[0] ?? $last; });
 		$wpdb->pdo->sqliteCreateFunction('UTC_TIMESTAMP', fn(): string => gmdate('Y-m-d H:i:s'));
 		$wpdb->pdo->sqliteCreateFunction('REGEXP', fn(string $pattern, string $text): int => preg_match("/$pattern/", $text));
-		$wpdb->pdo->sqliteCreateFunction('GET_LOCK', function (string $name) { $GLOBALS['locks'][] = $name; return $GLOBALS['lock'] ?? 1; });
+		$wpdb->pdo->sqliteCreateFunction('GET_LOCK', function (string $name) { $GLOBALS['locks'][] = $name; ($GLOBALS['while_waiting'] ?? fn() => null)(); return $GLOBALS['lock'] ?? 1; });
 		$wpdb->pdo->sqliteCreateFunction('RELEASE_LOCK', function (string $name) { $GLOBALS['unlocked'][] = $name; return 1; });
 		$wpdb->pdo->sqliteCreateFunction('CONCAT', fn(...$parts): string => implode('', $parts));
 		$order = "resauuid,site_id INTEGER,parking_id,date,membre_id INTEGER,telephone,facturation,depart,depart_heure,arrivee,arrivee_heure,nb_jour,nb_jour_offert,nb_personne,destination_id,terminal,remarque,total REAL,grille_tarifaire,tva,tva_transport,coupon_id,recherche,nb_retard,ip,host,referer,detail_prix,source,options,assurance_annulation INTEGER DEFAULT 0,

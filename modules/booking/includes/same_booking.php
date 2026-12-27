@@ -41,7 +41,8 @@ class SameBooking
 
 	/**
 	 * One request at a time for a car and a car park: the next one then sees the order. The lock
-	 * goes with the connection, so it never outlives this request.
+	 * goes with the connection, so it never outlives this request. Member takes a second lock on the
+	 * same connection meanwhile: MySQL keeps both since 5.7.5, MariaDB since 10.0.2.
 	 *
 	 * @throws Exception when the same booking is still being recorded
 	 */
