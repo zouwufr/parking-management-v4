@@ -274,8 +274,9 @@ foreach (['preparation', 'deplace', 'retour'] as $etat) {
 	$set($id, ['date' => '2026-01-02 03:04:05']);
 	$move($etat);
 	$s->payment_status = 'paid';
-	$at = $paid_at[$s->payment_intent] = time() - 7;
-	$webhook($s, time() - 2);
+	$now = time();
+	$at = $paid_at[$s->payment_intent] = $now - 7;
+	$webhook($s, $now - 2);
 	$kept = [[$s->payment_intent, $id, 4500, $day($at), 'Stripe']];
 	$check("$etat: paid here, and kept for the new back office", [$state($id), $row($id)['date'], $row($id)['date_paiement'], $late()], [[0, 2, 45, 12], '2026-01-02 03:04:05', $day($at), $kept]);
 	$check('.. its return page: summary and purchase, once', [$open($success($s)), $late()], [['purchase', $both], $kept]);
@@ -285,10 +286,10 @@ foreach (['preparation', 'deplace', 'retour'] as $etat) {
 	$open($s->cancel_url);
 	$move($etat);
 	$s->payment_status = 'paid';
-	$paid_at[$s->payment_intent] = time() - 60;
+	$at = $paid_at[$s->payment_intent] = $now - 60;
 	$got = $open($success($s));
 	$check("$etat, on hold: money kept, place gone except before the copy", [$got[0] === 'purchase' ? 'purchase' : $got[0][0], $state($id), $late()],
-		[$etat === 'preparation' ? 'purchase' : RECEIVED, [$etat === 'preparation' ? 0 : 2, 2, 45, 12], [[$s->payment_intent, $id, 4500, $day(time() - 60), 'Stripe']]]);
+		[$etat === 'preparation' ? 'purchase' : RECEIVED, [$etat === 'preparation' ? 0 : 2, 2, 45, 12], [[$s->payment_intent, $id, 4500, $day($at), 'Stripe']]]);
 	$check('.. in the log for the staff', count(preg_grep('/without a place/', Logger::$errors)), $etat === 'preparation' ? 0 : 1);
 	$before = $row($id);
 	$webhook($s, time());
@@ -299,8 +300,9 @@ foreach (['preparation', 'deplace', 'retour'] as $etat) {
 [$id, , $s] = $book();
 $set($id, ['date' => '2026-01-02 03:04:05']);
 $s->payment_status = 'paid';
-$webhook($s, time() - 7);
-$check('not moved: the order takes the date of its payment, nothing kept', [$row($id)['date'], $late()], [$day(time() - 7), []]);
+$at = time() - 7;
+$webhook($s, $at);
+$check('not moved: the order takes the date of its payment, nothing kept', [$row($id)['date'], $late()], [$day($at), []]);
 $move('deplace', '-5 seconds');
 $paid_at[$s->payment_intent] = time() - 7;
 $webhook($s, time());
@@ -387,7 +389,8 @@ $payplug = $site('payplug');
 $sites[7] = $payplug;
 [$id] = $book();
 $move('deplace');
-$paid = new Payplug\Resource\APIResource('pay_7', $id, 4500, time() - 90);
+$at = time() - 90;
+$paid = new Payplug\Resource\APIResource('pay_7', $id, 4500, $at);
 foreach ([1, 2] as $_) {
 	$forget();
 	Payplug\Notification::$answer = $paid;
@@ -395,7 +398,7 @@ foreach ([1, 2] as $_) {
 	date_default_timezone_set('UTC');
 	(new PayplugAPI())->create_item(new WP_REST_Request('7', '{}'));
 }
-$check('PayPlug, its notification twice: the same date in both tables, in Paris time', [$row($id)['date_paiement'], $late()], [$day(time() - 90), [['pay_7', $id, 4500, $day(time() - 90), 'PayPlug']]]);
+$check('PayPlug, its notification twice: the same date in both tables, in Paris time', [$row($id)['date_paiement'], $late()], [$day($at), [['pay_7', $id, 4500, $day($at), 'PayPlug']]]);
 $wpdb->pdo->exec('DELETE FROM `tbl_supabase_paiement`');
 $sites[7] = $site();
 foreach (['refused' => ['tbl_supabase_paiement' => 1142], 'missing' => []] as $why => $refused) {

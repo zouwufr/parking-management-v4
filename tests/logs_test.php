@@ -130,13 +130,16 @@ namespace {
 	function add_filter(): void {}
 	function remove_filter(): void {}
 	function get_option(): string { return ''; }
-	function update_option(): void {}
+	function update_option(): bool { return true; }
 	function rest_ensure_response(mixed $data): WP_REST_Response { return new WP_REST_Response(); }
 	function wp_json_encode(mixed $data): string { return json_encode($data); }
 	function is_wp_error(mixed $answer): bool { return $answer instanceof WP_Error; }
 	function wp_remote_retrieve_response_code(array $answer): int { return $answer[0]; }
 	function wp_remote_retrieve_body(array $answer): string { return $answer[1]; }
 	function wp_remote_request(string $url): array|WP_Error { return $GLOBALS['answers'][basename(strtok($url, '?'))] ?? [200, '[{"id":"id-1"}]']; }
+
+	// As the plugin does with an order: around midnight, the log of the day must be the same one
+	date_default_timezone_set('Europe/Paris');
 
 	require_once PKMGMT_PLUGIN_DIR . '/includes/functions.php';
 	foreach (['/includes/logs.php', '/includes/interfaces/IShortcode.php', '/includes/controller.php', '/modules/database/database.php', '/modules/booking/types/parking_type.php',

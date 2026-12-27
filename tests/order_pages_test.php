@@ -68,7 +68,14 @@ namespace PHPMailer\PHPMailer {
 
 		public function __call(string $name, array $args): void {}
 		public function __set(string $name, mixed $value): void {}
-		public function send(): void { $GLOBALS['sent'][] = $this->Subject; $GLOBALS['body'] = $this->Body; }
+		/** `refusal`: what the mail server answers instead of taking the email. */
+		public function send(): void
+		{
+			if ($GLOBALS['refusal'] ?? '')
+				throw new \Exception($GLOBALS['refusal']);
+			$GLOBALS['sent'][] = $this->Subject;
+			$GLOBALS['body'] = $this->Body;
+		}
 	}
 }
 
@@ -283,8 +290,8 @@ namespace {
 	function add_action(): void {}
 	function add_filter(string $name, callable $filter): void { $GLOBALS['filters'][$name][] = $filter; }
 	function remove_filter(string $name, callable $filter): void { $GLOBALS['filters'][$name] = array_filter($GLOBALS['filters'][$name], fn($one) => $one !== $filter); }
-	function get_option(string $name): string { return $GLOBALS['options'][$name] ?? ''; }
-	function update_option(string $name, string $value): void { $GLOBALS['options'][$name] = $value; }
+	function get_option(string $name, mixed $default = false): mixed { return $GLOBALS['options'][$name] ?? $default; }
+	function update_option(string $name, mixed $value): bool { $GLOBALS['options'][$name] = $value; return true; }
 	function wp_enqueue_style(): void {}
 	function wp_enqueue_script(): void {}
 	function wp_localize_script(): void {}

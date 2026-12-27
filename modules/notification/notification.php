@@ -10,10 +10,12 @@ use Booking\Site;
 use Booking\Vehicle;
 use Exception;
 use Notification\Mail;
+use Notification\RefusedMails;
 use ParkingManagement\interfaces\IShortcode;
 use Notification\SMS;
 
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "notification" . DS . "includes" . DS . "mail.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "notification" . DS . "includes" . DS . "refused_mails.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "notification" . DS . "includes" . DS . "sms.php";
 
 class Notification implements IShortcode
@@ -97,7 +99,7 @@ class Notification implements IShortcode
 			str_replace('&', '&amp;', OrderLink::query($order_id, 'payment')),
 			$site['mail_templates']['cancellation']['value']
 		);
-		$this->mail($site, $this->getData($order_id, $row, $site), esc_html__('Pending payment', 'parking-management'), $template);
+		$this->mail($site, $this->getData($order_id, $row, $site), esc_html__('Pending payment', 'parking-management'), $template, RefusedMails::PAYMENT);
 		return '';
 	}
 
@@ -125,7 +127,7 @@ class Notification implements IShortcode
 	public function confirmation(array $data, array $site): void
 	{
 		try {
-			$this->mail($site, $data, esc_html__('Summary of your order', 'parking-management'), $site['mail_templates']['confirmation']['value']);
+			$this->mail($site, $data, esc_html__('Summary of your order', 'parking-management'), $site['mail_templates']['confirmation']['value'], RefusedMails::CONFIRMATION);
 			$this->sms($site, $data, $site['sms_template']);
 		} catch (Exception $e) {
 			Logger::error("notification.confirmation", ['order_id' => $data['order_id'], 'error' => Logger::reason($e)]);
@@ -182,7 +184,7 @@ class Notification implements IShortcode
 		return "<script>\nwindow.dataLayer = window.dataLayer || [];\ndataLayer.push({ ecommerce: null });\ndataLayer.push({ event: \"purchase\", ecommerce: {$json} });\n</script>";
 	}
 
-	private function mail(array $site, array $data, string $subject, $template): void
+	private function mail(array $site, array $data, string $subject, $template, string $email): void
 	{
 		if (empty($template)) {
 			Logger::warning("notification.mail", "mail not sent for order {$data['order_id']}: missing template");
@@ -194,10 +196,13 @@ class Notification implements IShortcode
 			$data['member_email'],
 			$subject,
 			nl2br($message)
-		))
+		)) {
 			Logger::info("notification.mail", "mail sent for order {$data['order_id']}");
-		else
+			RefusedMails::sent();
+		} else {
 			Logger::warning("notification.mail", "mail not sent for order {$data['order_id']}");
+			RefusedMails::add((int)$data['order_id'], $email, Mail::$error);
+		}
 	}
 
 	private function sms(array $site, array $data, $template): void

@@ -8,15 +8,20 @@ use PHPMailer\PHPMailer\PHPMailer;
 
 class Mail
 {
+	/** Why the last email did not leave, without the addresses. Empty when it left. */
+	public static string $error = '';
+
 	public static function send(array $mailConfig, $to, $subject, $message, $additional_headers = '', $charset = 'UTF-8', $attachmentPaths = [], $isHTML = true): bool
 	{
+		self::$error = '';
 		if (
 			empty($mailConfig['host']['value'])
 			|| empty($mailConfig['login']['value'])
 			|| empty($mailConfig['password']['value'])
 			|| empty($mailConfig['sender']['value'])
 		) {
-			Logger::error("mail.send", "mail is not configured");
+			self::$error = "mail is not configured";
+			Logger::error("mail.send", self::$error);
 			return false;
 		}
 
@@ -82,8 +87,8 @@ class Mail
 			return true;
 		} catch (Exception $e) {
 			// The mail server's answer, without the addresses it repeats
-			$error = preg_replace('/\S+@\S+/', '(address)', $e->getMessage());
-			Logger::error("mail.send", $error);
+			self::$error = preg_replace('/\S+@\S+/', '(address)', $e->getMessage());
+			Logger::error("mail.send", self::$error);
 			return false;
 		}
 	}
