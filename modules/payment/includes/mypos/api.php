@@ -94,7 +94,7 @@ class MyPosAPI extends API
 				$amount = $data['Amount'];
 				$payment_id = PaymentID::MYPOS;
 				$order = new Order();
-				$order->update_payment((int)$order_id, $payment_date, $amount, $payment_id);
+				$order->update_payment((int)$order_id, $payment_date, $amount, $payment_id, (string)($data['IPC_Trnref'] ?? "mypos-$order_id"));
 				Logger::info("mypos.api.create", ['message' => "record payment status recorded", 'order_id' => $order_id, 'amount' => $amount]);
 				echo "OK";
 				exit(0);

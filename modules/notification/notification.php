@@ -3,6 +3,7 @@
 namespace ParkingManagement;
 
 use Booking\Member;
+use Booking\MovedParking;
 use Booking\Order;
 use Booking\OrderLink;
 use Booking\Site;
@@ -62,6 +63,8 @@ class Notification implements IShortcode
 			return '';
 		}
 		$row = $order->read($order_id);
+		if ($return && Order::isOnHold($row) && !MovedParking::of((int)$row['site_id'])->isOpen())
+			return MovedParking::notice(MovedParking::paymentToCheck());
 		$data = $this->getData($order_id, $row, $site);
 		if (!$this->isCurrent($row) || !self::once($order_id, $return ? 'paid' : 'confirmation'))
 			return '';
@@ -83,8 +86,11 @@ class Notification implements IShortcode
 		$order = new Order();
 		$row = $order->read($order_id);
 		$site = $this->siteOf($row);
+		$parking = MovedParking::of((int)$row['site_id']);
+		if (!$parking->isOpen())
+			return Order::isWaiting($row) ? $parking->unpaidNotice($row, $order_id, $site, true) : '';
 		// Once per order: the page left open must not undo what the staff did since
-		if (Payment::validateOnPayment($site) || !self::once($order_id, 'cancellation') || !$order->hold($order_id))
+		if (Payment::validateOnPayment($site) || !self::once($order_id, 'cancellation') || !$order->hold($order_id, $parking))
 			return '';
 		$template = str_replace(
 			'order_id={order_id}',

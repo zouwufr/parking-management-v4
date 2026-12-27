@@ -357,7 +357,7 @@ $sites[7] = $site('payplug');
 $a = $form();
 $check('PayPlug: again, corrected', [$send($a), $send($a), $send(['retour' => $later($a['retour'], 2)] + $a)], [['https://payplug.example/1', $both, 1], ['https://payplug.example/1', [], 0], ['https://payplug.example/1', $both, 0]]);
 Logger::$errors = [];
-(new Order())->update_payment($newest(), date('Y-m-d H:i:s'), 58, PaymentID::PAYPLUG);
+(new Order())->update_payment($newest(), date('Y-m-d H:i:s'), 58, PaymentID::PAYPLUG, 'pay_1');
 $check('.. the old page is paid: that amount, and it is logged', [$state($newest()), count(preg_grep('/not the total/', Logger::$errors))], [[0, 2, 58, 3, 60], 1]);
 $check('.. then nothing changes any more', $send(['nb_pax' => '3'] + $a)[0], $handled);
 

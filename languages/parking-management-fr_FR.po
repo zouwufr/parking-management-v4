@@ -555,3 +555,87 @@ msgstr "Vous avez déjà une réservation pour ce véhicule à ces dates, payée
 #: modules/payment/payment.php
 msgid "Your booking is saved, but its payment can not be checked for now. Please try again in a few minutes."
 msgstr "Votre réservation est enregistrée, mais son paiement ne peut pas être vérifié pour le moment. Réessayez dans quelques minutes."
+
+#: modules/booking/includes/moved_parking.php
+msgid "This car park is now booked on parkingofficiel.fr."
+msgstr "Ce parking se réserve maintenant sur parkingofficiel.fr."
+
+#: modules/booking/includes/moved_parking.php
+msgid "The bookings of this car park are being updated. Please try again in a few minutes."
+msgstr "Les réservations de ce parking sont en cours de mise à jour. Merci de réessayer dans quelques minutes."
+
+#: modules/booking/includes/moved_parking.php
+msgid "This car park is no longer booked on this website. Please contact us."
+msgstr "Ce parking ne se réserve plus sur ce site. Contactez-nous."
+
+#: modules/booking/includes/moved_parking.php
+msgid "Book on parkingofficiel.fr"
+msgstr "Réserver sur parkingofficiel.fr"
+
+#: modules/booking/includes/moved_parking.php
+msgid "Your booking is valid. You will pay at the car park when you arrive."
+msgstr "Votre réservation est valable. Vous la paierez au parking, à votre arrivée."
+
+#: modules/booking/includes/moved_parking.php
+msgid "We have received your payment. Our team will contact you to confirm your booking."
+msgstr "Nous avons bien reçu votre paiement. Notre équipe vous contactera pour confirmer votre réservation."
+
+#: modules/booking/includes/moved_parking.php
+msgid "Phone: %s"
+msgstr "Téléphone : %s"
+
+#: modules/price/includes/page.php
+msgid "per day"
+msgstr "par jour"
+
+#: admin/includes/pages.php
+msgid "Moving a car park to parkingofficiel.fr"
+msgstr "Passage d'un parking sur parkingofficiel.fr"
+
+#: admin/includes/pages.php
+msgid "Reading where each car park is booked:"
+msgstr "Lire où se réserve chaque parking :"
+
+#: admin/includes/pages.php
+msgid "Passing on a payment that arrives after a move:"
+msgstr "Transmettre un paiement arrivé après le passage :"
+
+#: admin/includes/pages.php
+msgid "Telling parkineo the version of this website:"
+msgstr "Donner à parkineo la version de ce site :"
+
+#: admin/includes/pages.php
+msgid "works."
+msgstr "fonctionne."
+
+#: admin/includes/pages.php
+msgid "its table does not exist yet."
+msgstr "sa table n'existe pas encore."
+
+#: admin/includes/pages.php
+msgid "refused: the database login has no right for it (MySQL error %d)."
+msgstr "refusé : l'identifiant de la base de données n'en a pas le droit (erreur MySQL %d)."
+
+#: admin/includes/pages.php
+msgid "impossible for now (MySQL error %d)."
+msgstr "impossible pour le moment (erreur MySQL %d)."
+
+#: admin/includes/pages.php
+msgid "This website takes no booking as long as it can not read it."
+msgstr "Ce site ne prend aucune réservation tant qu'il ne peut pas la lire."
+
+#: admin/includes/pages.php
+msgid "booked on this website."
+msgstr "se réserve sur ce site."
+
+#: admin/includes/pages.php
+msgid "booked on parkingofficiel.fr. This website shows its prices and a button."
+msgstr "se réserve sur parkingofficiel.fr. Ce site affiche ses prix et un bouton."
+
+#: admin/includes/pages.php
+msgid "being moved, no booking is taken for a few minutes."
+msgstr "passage en cours, aucune réservation n'est prise pendant quelques minutes."
+
+#: admin/includes/pages.php
+msgid "not known, no booking is taken."
+msgstr "inconnu, aucune réservation n'est prise."

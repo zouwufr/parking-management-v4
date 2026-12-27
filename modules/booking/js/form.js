@@ -23,11 +23,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
 	function getPrice() {
 		const request = ++lastPriceRequest;
+		const site = currentSite();
+		clearTimeout(priceTimer);
 		if (
 			$('#depart').val().length === 0
 			|| $('#retour').val().length === 0
 		)
 			return;
+		// Its address holds the previous stay until the answer
+		$('#pkmgmt-parking a').addClass('disabled');
 		// On fait la liste des options dans une variables javascript
 		$.ajax({
 			type: 'GET',
@@ -37,6 +41,8 @@ document.addEventListener('DOMContentLoaded', function () {
 			dataType: 'json',
 			error: function (e, f, g) {
 				console.error("get price failed", f);
+				if (request === lastPriceRequest)
+					$('#pkmgmt-parking a').removeClass('disabled').attr('href', (i, url) => url.split('?')[0]);
 			},
 			success: function (data) {
 				if (request !== lastPriceRequest)
@@ -57,17 +63,47 @@ document.addEventListener('DOMContentLoaded', function () {
 					$('#total_amount').val('0');
 					$('div.total span').html('0 €');
 				}
+				if (site)
+					site.parking = data.parking;
+				showParking(site, data.total);
 				switchSubmitBtn();
 			}
 		});
+	}
+
+	// The car park doesn't take its bookings on this website: it has moved to parkingofficiel.fr
+	// ('moved'), or is being moved ('wait'). The answer to the price says it, and gives the address
+	// of the button; a page kept in a cache can be wrong about it, in both directions.
+	let priceTimer;
+
+	function showParking(site, total) {
+		const parking = site && site.parking;
+		const moved = !!parking && parking.state === 'moved';
+		$('#pkmgmt-section-details, #pkmgmt-cgv, .pkmgmt-terminal-row, [data-option], #submit')
+			.add($('#destination, #modele, #immatriculation').closest('.row'))
+			.toggleClass('pkmgmt-elsewhere', moved);
+		$('#total').toggleClass('pkmgmt-elsewhere', moved && !(total > 0)).toggleClass('pkmgmt-moved', moved);
+		$('#pkmgmt-parking').remove();
+		if (!parking)
+			return;
+		const $notice = $('<div>', {id: 'pkmgmt-parking', class: 'alert alert-info mt-4 text-center', role: 'status'}).append($('<p>', {class: 'mb-0', text: parking.message}));
+		if (parking.url)
+			$notice.append($('<a>', {class: 'btn btn-primary mt-3', href: parking.url, text: parking.button}));
+		$('#submit').attr('disabled', 'disabled').closest('.row').before($notice);
+		if (moved && total > 0)
+			$('div.total span').text((Number.isInteger(total) ? total : total.toFixed(2).replace('.', ',')) + ' €');
+		if (!moved)
+			priceTimer = setTimeout(getPrice, 60000);
 	}
 
 	function switchSubmitBtn() {
 		// #cgv_reservation is always rendered (see refreshTermsAndConditions()) - only
 		// gate on it when the current site actually requires it (the 'required' class,
 		// kept in sync with the selected site), not on mere DOM presence.
+		const site = currentSite();
 		if (
 			parseInt($('#total_amount').val()) > 0
+			&& !(site && site.parking)
 			&& (!$('#cgv_reservation').hasClass('required') || $('#cgv_reservation').is(':checked'))
 		)
 			$("#submit").removeAttr("disabled");
@@ -283,6 +319,7 @@ document.addEventListener('DOMContentLoaded', function () {
 				$select.val(current);
 			}
 		});
+		showParking(site);
 	}
 
 	// Validation

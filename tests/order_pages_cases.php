@@ -222,7 +222,7 @@ $site('payplug');
 $hosted = $payplug['hosted_payment'];
 $check('PayPlug: booking', [$url, $GLOBALS['sent']], ['https://payplug.example/1', $both]);
 $check('PayPlug: return without code: nothing', $open("$home/paid/?from=provider&order_id=$id"), ['', []]);
-(new Order())->update_payment($id, date('Y-m-d H:i:s'), 45, PaymentID::PAYPLUG);
+(new Order())->update_payment($id, date('Y-m-d H:i:s'), 45, PaymentID::PAYPLUG, 'pay_1');
 $check('PayPlug: return: summary, once', [$open($hosted['return_url']), $open($hosted['return_url']), $state($id)], [['', $both], ['', []], [0, 2, 45, 3]]);
 [$id] = $book();
 $check('PayPlug: left the payment', [$open($payplug['hosted_payment']['cancel_url']), $state($id)], [['', ['Pending payment']], $held]);

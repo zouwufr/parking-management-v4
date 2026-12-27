@@ -23,6 +23,7 @@ namespace ParkingManagement {
 	class Price
 	{
 		public function getPrice(): array { return ['total' => 42, 'nb_jour' => 4]; }
+		public function answer(): array { return $this->getPrice(); }
 		public function usedPassengers(): int { return 2; }
 		public function usedLegacyGrid(): array { return []; }
 		public function allSitesTariffs(): array { throw new \Exception('no tariff'); }
@@ -97,7 +98,7 @@ namespace {
 		public string $last_error = '', $dbname = 'test';
 		public int $insert_id = 7;
 		public ?object $dbh = null;
-		public bool $quiet = false;
+		public bool $quiet = false, $ready = true;
 		public function hide_errors(): void {}
 		public function suppress_errors(): void { $this->quiet = true; }
 		public function prepare(string $sql, array $values): string { return $GLOBALS['fail'] === 'exception' ? throw new Exception("refused: " . implode(' ', $values)) : $sql; }
@@ -125,6 +126,10 @@ namespace {
 	function home_url(): string { return 'https://example.com'; }
 	function wp_parse_url(string $url, int $part): string { return parse_url($url, $part); }
 	function add_action(): void {}
+	function add_filter(): void {}
+	function remove_filter(): void {}
+	function get_option(): string { return ''; }
+	function update_option(): void {}
 	function rest_ensure_response(mixed $data): WP_REST_Response { return new WP_REST_Response(); }
 	function wp_json_encode(mixed $data): string { return json_encode($data); }
 	function is_wp_error(mixed $answer): bool { return $answer instanceof WP_Error; }
@@ -135,7 +140,7 @@ namespace {
 	require_once PKMGMT_PLUGIN_DIR . '/includes/functions.php';
 	foreach (['/includes/logs.php', '/includes/interfaces/IShortcode.php', '/includes/controller.php', '/modules/database/database.php', '/modules/booking/types/parking_type.php',
 		'/modules/booking/types/vehicle_type.php', '/modules/booking/types/iata.php', '/modules/booking/types/airport.php', '/modules/booking/types/terminal.php', '/modules/booking/types/order_status.php',
-		'/modules/booking/includes/member.php', '/modules/booking/includes/order.php', '/modules/booking/includes/vehicle.php', '/modules/booking/includes/supabase_client.php', '/modules/booking/includes/supabase_sync.php',
+		'/modules/booking/includes/member.php', '/modules/booking/includes/moved_parking.php', '/modules/booking/includes/website_version.php', '/modules/booking/includes/order.php', '/modules/booking/includes/vehicle.php', '/modules/booking/includes/supabase_client.php', '/modules/booking/includes/supabase_sync.php',
 		'/modules/notification/notification.php', '/modules/api/includes/destination.php', '/modules/api/includes/vehicle.php', '/modules/api/includes/zipcode.php', '/modules/price/includes/api.php'] as $file) {
 		require_once PKMGMT_PLUGIN_DIR . $file;
 	}

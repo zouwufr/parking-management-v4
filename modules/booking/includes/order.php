@@ -101,12 +101,20 @@ class Order
 		$summary = $this->summary($order);
 		Logger::info("order.create", $summary);
 
-		if ($this->withFreeSecond($order, fn(array $order) => $this->conn->insert('tbl_commande', $order)) === false) {
+		$parking = $this->openParking();
+		$inserted = $this->withFreeSecond($order, fn(array $order) => $parking->table ? $this->insertIfOpen($order) : $this->conn->insert('tbl_commande', $order));
+		if ($inserted === false) {
 			Logger::error("order.create", ['message' => Logger::reason($this->conn)] + $summary);
 			if ( str_contains($this->conn->last_error, 'Duplicate entry')) {
 				throw new Exception(__("Order already exist", 'parking-management'));
 			}
 			throw new Exception(__("order creation failed in database insertion", 'parking-management'));
+		}
+
+		if ($inserted === 0) {
+			// The car park closed between the two
+			$this->openParking();
+			throw new Exception(__("fail to create order", 'parking-management'));
 		}
 
 		$id = $this->conn->insert_id;
@@ -121,6 +129,39 @@ class Order
 			Logger::error("order.create", ["message" => "error during order update with remarque and facture_id", "order_id" => $id, "facture_id" => $bill_id, "error" => Logger::reason($this->conn)]);
 
 		return $id;
+	}
+
+	/**
+	 * Read just before an order is written.
+	 *
+	 * @throws BookingsClosed when the car park no longer takes its bookings here
+	 */
+	private function openParking(): MovedParking
+	{
+		$parking = MovedParking::of($this->site_id, $this->conn);
+		return $parking->isOpen() ? $parking : throw new BookingsClosed($parking);
+	}
+
+	/**
+	 * The query of wpdb::insert(), with its checks of the values, on condition that the car park
+	 * still takes its bookings here when the row is written.
+	 *
+	 * @return int|false 0 when it doesn't
+	 */
+	private function insertIfOpen(array $order): int|false
+	{
+		$condition = function (string $sql): string {
+			// The names of the columns come first: this is never inside a value
+			$values = str_starts_with($sql, 'INSERT INTO `tbl_commande` (') ? strpos($sql, ') VALUES (') : false;
+			return $values === false ? $sql
+				: substr($sql, 0, $values) . ') SELECT ' . substr($sql, $values + 10, -1) . ' FROM DUAL WHERE ' . MovedParking::open((string)$this->site_id);
+		};
+		add_filter('query', $condition);
+		try {
+			return $this->conn->insert('tbl_commande', $order);
+		} finally {
+			remove_filter('query', $condition);
+		}
 	}
 
 	/**
@@ -284,18 +325,22 @@ class Order
 	 */
 	private function change(int $order_id, array $order): bool
 	{
+		$parking = $this->openParking();
 		$changed = $this->withFreeSecond(['annulation' => 0] + $order, fn(array $order) => $this->conn->query($this->conn->prepare(
 			"UPDATE `tbl_commande` SET " . implode(', ', array_map(static fn(string $column): string => "`$column` = " . ($order[$column] === null ? 'NULL' : '%s'), array_keys($order))) . "
 			WHERE `id_commande` = %d AND `annulation` IN (0, %d) AND `status` < %d AND `paye` = 0 AND `paiement_id` = 0
-				AND CONCAT(`depart`, ' ', `depart_heure`) > %s",
+				AND CONCAT(`depart`, ' ', `depart_heure`) > %s" . ($parking->table ? ' AND ' . MovedParking::open('`tbl_commande`.`site_id`') : ''),
 			[...array_values(array_filter($order, static fn(mixed $value): bool => $value !== null)), $order_id, self::ON_HOLD, OrderStatus::PAID->value, date('Y-m-d H:i:s')]
 		)));
 		if ($changed === false) {
 			Logger::error("order.change", ['message' => Logger::reason($this->conn), 'order_id' => $order_id]);
 			throw new Exception(__("order creation failed in database insertion", 'parking-management'));
 		}
+		if ($changed > 0)
+			return true;
 		// 0 also when the order already held these values
-		return $changed > 0 || self::isWaiting($this->read($order_id));
+		$this->openParking();
+		return self::isWaiting($this->read($order_id));
 	}
 
 	/**
@@ -376,31 +421,52 @@ class Order
 		return !in_array((int)$order['annulation'], [0, self::ON_HOLD], true);
 	}
 
+	/** Waits for its payment, or lost its place before it was paid: shown as cancelled. */
+	public static function isOnHold(array $order): bool
+	{
+		return (int)$order['annulation'] === self::ON_HOLD;
+	}
+
 	/**
 	 * Records a payment, once: when its notification or its return page comes again, the order
 	 * keeps its dates, its number and its payment. An order on hold is live again; one that the
 	 * staff cancelled stays cancelled.
 	 *
+	 * When its car park has moved, the payment also goes to the new back office. The date of the
+	 * order stays, and an order on hold too: its place is gone, the staff decide there.
+	 *
+	 * @param string $key number of the payment at its provider
+	 * @param callable|null $paid_at gives the date of the payment when $payment_date is not exact
 	 * @return bool whether this call recorded the payment
 	 * @throws Exception
 	 */
-	public function update_payment(int $order_id, string $payment_date, float $amount, PaymentID $payment_id): bool
+	public function update_payment(int $order_id, string $payment_date, float $amount, PaymentID $payment_id, string $key, ?callable $paid_at = null): bool
 	{
 		$order = $this->read($order_id);
+		$parking = MovedParking::of((int)$order['site_id'], $this->conn);
+		if ($amount > 0 && !$parking->isOpen()) {
+			$payment_date = $paid_at === null ? $payment_date : $paid_at();
+			// Already paid: the same payment again, unless it was made after the order moved
+			if (!self::isPaid($order, $payment_id) || ($parking->isBlocked() && $payment_date >= $parking->since))
+				LatePayment::keep($this->conn, $parking, $order_id, $order, $key, $amount, $payment_date, $payment_id);
+			if (!$parking->isBlocked())
+				Logger::error("order.update_payment", ['message' => 'payment received while the state of its car park could not be read: if it has moved, check that the new back office has it', 'order_id' => $order_id]);
+		}
 		if ($amount <= 0 || self::isPaid($order, $payment_id)) {
 			if ($amount > 0 && (int)$order['paiement_id'] !== $payment_id->value)
 				Logger::error("order.update_payment", ['message' => 'online payment received for an order already paid another way, or over: check for a double payment', 'order_id' => $order_id]);
 			return false;
 		}
 		$bill_id = $this->getBillID($order_id);
+		$lost_place = in_array($parking->state, ['deplace', 'retour'], true);
 		// The state just read is part of the condition: of two simultaneous calls, only one records
 		$recorded = $this->conn->query($this->conn->prepare(
 			"UPDATE `tbl_commande` SET `facture_id` = %s, `paye` = %f, `date_paiement` = %s, `paiement_id` = %d, `status` = %d, `date` = %s,
-				`annulation` = CASE WHEN `annulation` = %d THEN 0 ELSE `annulation` END
+				`annulation` = CASE WHEN `annulation` = %d THEN %d ELSE `annulation` END
 			WHERE `id_commande` = %d AND `status` = %d AND `paiement_id` = %d AND `date_paiement` = %s",
 			[
-				$bill_id, $amount, $payment_date, $payment_id->value, OrderStatus::PAID->value, $payment_date,
-				self::ON_HOLD,
+				$bill_id, $amount, $payment_date, $payment_id->value, OrderStatus::PAID->value, $parking->isBlocked() ? $order['date'] : $payment_date,
+				self::ON_HOLD, $lost_place ? self::ON_HOLD : 0,
 				$order_id, $order['status'], $order['paiement_id'], $order['date_paiement'],
 			]
 		));
@@ -414,6 +480,9 @@ class Order
 		if ($recorded && self::isCancelled($order)) {
 			Logger::error("order.update_payment", ['message' => 'payment received for a cancelled order, which stays cancelled: refund it or restore the order', 'order_id' => $order_id]);
 		}
+		if ($recorded && $lost_place && self::isOnHold($order)) {
+			Logger::error("order.update_payment", ['message' => 'payment received for an order without a place in a car park that has moved: confirm it or refund it in the new back office', 'order_id' => $order_id]);
+		}
 		return $recorded > 0;
 	}
 
@@ -421,15 +490,16 @@ class Order
 	 * Puts on hold an order that still waits for its payment: nothing paid, no way of paying
 	 * recorded by the staff, stay not started. It shows as cancelled until it is paid.
 	 *
+	 * @param MovedParking $parking state of its car park, which must be open
 	 * @return bool whether the order was put on hold
 	 * @throws Exception
 	 */
-	public function hold(int $order_id): bool
+	public function hold(int $order_id, MovedParking $parking): bool
 	{
 		$held = $this->conn->query($this->conn->prepare(
 			"UPDATE `tbl_commande` SET `annulation` = %d
 			WHERE `id_commande` = %d AND `annulation` = 0 AND `status` < %d AND `paye` = 0 AND `paiement_id` = 0
-				AND CONCAT(`depart`, ' ', `depart_heure`) > %s",
+				AND CONCAT(`depart`, ' ', `depart_heure`) > %s" . ($parking->table ? ' AND ' . MovedParking::open('`tbl_commande`.`site_id`') : ''),
 			[self::ON_HOLD, $order_id, OrderStatus::PAID->value, date('Y-m-d H:i:s')]
 		));
 		if ($held === false)

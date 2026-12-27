@@ -511,3 +511,87 @@ msgstr ""
 #: modules/payment/payment.php
 msgid "Your booking is saved, but its payment can not be checked for now. Please try again in a few minutes."
 msgstr ""
+
+#: modules/booking/includes/moved_parking.php
+msgid "This car park is now booked on parkingofficiel.fr."
+msgstr ""
+
+#: modules/booking/includes/moved_parking.php
+msgid "The bookings of this car park are being updated. Please try again in a few minutes."
+msgstr ""
+
+#: modules/booking/includes/moved_parking.php
+msgid "This car park is no longer booked on this website. Please contact us."
+msgstr ""
+
+#: modules/booking/includes/moved_parking.php
+msgid "Book on parkingofficiel.fr"
+msgstr ""
+
+#: modules/booking/includes/moved_parking.php
+msgid "Your booking is valid. You will pay at the car park when you arrive."
+msgstr ""
+
+#: modules/booking/includes/moved_parking.php
+msgid "We have received your payment. Our team will contact you to confirm your booking."
+msgstr ""
+
+#: modules/booking/includes/moved_parking.php
+msgid "Phone: %s"
+msgstr ""
+
+#: modules/price/includes/page.php
+msgid "per day"
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "Moving a car park to parkingofficiel.fr"
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "Reading where each car park is booked:"
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "Passing on a payment that arrives after a move:"
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "Telling parkineo the version of this website:"
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "works."
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "its table does not exist yet."
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "refused: the database login has no right for it (MySQL error %d)."
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "impossible for now (MySQL error %d)."
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "This website takes no booking as long as it can not read it."
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "booked on this website."
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "booked on parkingofficiel.fr. This website shows its prices and a button."
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "being moved, no booking is taken for a few minutes."
+msgstr ""
+
+#: admin/includes/pages.php
+msgid "not known, no booking is taken."
+msgstr ""

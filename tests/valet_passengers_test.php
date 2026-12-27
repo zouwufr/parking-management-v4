@@ -97,6 +97,7 @@ namespace {
 	foreach (glob(__DIR__ . '/../modules/booking/types/*.php') as $file) {
 		require_once $file;
 	}
+	eval('namespace Booking; class MovedParking { public string $state = ""; public bool $table = false; public static function of(): self { return new self(); } public static function shown(): self { return new self(); } public function isOpen(): bool { return true; } public function hasMoved(): bool { return false; } public function isBlocked(): bool { return false; } } class WebsiteVersion { public static function tell(): void {} }');
 	foreach (['site', 'order_link', 'order', 'vehicle', 'form'] as $file) {
 		require __DIR__ . "/../modules/booking/includes/$file.php";
 	}

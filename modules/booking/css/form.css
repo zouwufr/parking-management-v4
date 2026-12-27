@@ -371,6 +371,11 @@ form#reservation div.radio.pkmgmt-hidden {
 	display: none !important;
 }
 
+/* What parkingofficiel.fr asks itself, once the car park is booked there. Same reason for !important. */
+form#reservation .pkmgmt-elsewhere {
+	display: none !important;
+}
+
 /* .radio, not .type-id: the vehicle-type group's outer wrapper is .type-id, the
  * parking-type group's (Form::parking_type_field()) is .parking_type, and the site
  * group's (Form::site_field()) is .site_id - scoping on the .radio wrapper every
@@ -519,6 +524,11 @@ form#reservation .total span {
 	font-size: x-large;
 	margin: -5px;
 	padding: 0 10px;
+}
+
+/* A price with cents goes to a second line on a phone: inside the box */
+form#reservation .total.pkmgmt-moved {
+	display: flow-root;
 }
 
 /*

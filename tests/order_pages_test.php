@@ -22,7 +22,7 @@ namespace ParkingManagement {
 
 		public function prop(string $name): array { return $name === 'sites' ? $GLOBALS['sites'] : []; }
 	}
-	class Html { public static function __callStatic(string $tag, array $args): string { return "<$tag>"; } }
+	class Html { public static function __callStatic(string $tag, array $args): string { return $tag === '_alert' ? $args[1] : "<$tag>"; } }
 	class DatesRange { public static function convertDate(string $date): string { return $date; } }
 	class Booked { public static function is(string $day): bool { return in_array($day, $GLOBALS['full'] ?? [], true); } }
 	class Price
@@ -41,6 +41,7 @@ namespace ParkingManagement\database {
 		public static function connect(): object { return $GLOBALS['wpdb']; }
 		public static function hasColumn(object $conn, string $table, string $column): bool { return !in_array($column, $GLOBALS['missing'] ?? [], true); }
 		public static function lockName(string $subject): string { return 'pkmgmt_' . sha1($subject); }
+		public static function errno(object $conn): int { return $conn->errno; }
 	}
 }
 
@@ -75,11 +76,12 @@ namespace Stripe {
 	class Customer { public string $id = 'cus_1'; }
 	class StripeClient
 	{
-		public object $customers, $checkout;
+		public object $customers, $checkout, $paymentIntents;
 
 		public function __construct()
 		{
 			$this->customers = new class { public function all(): object { return (object)['data' => [new Customer()]]; } };
+			$this->paymentIntents = new class { public function retrieve(string $id): object { return (object)['created' => $GLOBALS['paid_at'][$id] ?? time()]; } };
 			$this->checkout = (object)['sessions' => new class {
 				public function create(array $args): object
 				{
@@ -88,7 +90,7 @@ namespace Stripe {
 					$id = 'cs_live_' . (count($GLOBALS['sessions']) + 1);
 					return $GLOBALS['sessions'][$id] = (object)['id' => $id, 'url' => "https://checkout.example/$id", 'metadata' => $args['metadata'],
 						'success_url' => $args['success_url'], 'cancel_url' => $args['cancel_url'], 'amount_total' => (int)$args['line_items'][0]['price_data']['unit_amount'],
-						'payment_status' => 'unpaid', 'status' => 'open', 'created' => time(), 'expires_at' => time() + 86400];
+						'payment_status' => 'unpaid', 'payment_intent' => 'pi_' . (count($GLOBALS['sessions']) + 1), 'status' => 'open', 'created' => time(), 'expires_at' => time() + 86400];
 				}
 				/** Called just before the answer: what happens at Stripe at that moment. */
 				private function answer(string $id): object
@@ -127,7 +129,18 @@ namespace Stripe\Checkout {
 	class Session { public static function constructFrom(array $values): object { return (object)$values; } }
 }
 
+namespace Payplug\Resource {
+	class APIResource
+	{
+		public bool $is_paid = true;
+		public array $metadata;
+		public object $hosted_payment;
+		public function __construct(public string $id, int $order_id, public int $amount, int $paid_at) { $this->metadata = ['id_commande' => $order_id]; $this->hosted_payment = (object)['paid_at' => $paid_at]; }
+	}
+}
+
 namespace Payplug {
+	class Notification { public static object $answer; public static function treat(): object { return self::$answer; } }
 	class Payplug { public static function init(): void {} }
 	class Payment
 	{
@@ -142,7 +155,7 @@ namespace Payplug {
 }
 
 namespace {
-	const DS = '/', ARRAY_A = 'ARRAY_A', PKMGMT_PLUGIN_MODULES_DIR = __DIR__ . '/../modules';
+	const DS = '/', ARRAY_A = 'ARRAY_A', PKMGMT_PLUGIN_MODULES_DIR = __DIR__ . '/../modules', PKMGMT_VERSION = '5.9.0';
 
 	class Redirect extends Error {}
 	class WP_REST_Server { const CREATABLE = 'POST'; }
@@ -161,7 +174,8 @@ namespace {
 	class wpdb
 	{
 		public string $options = 'wp_options', $last_error = '';
-		public int $insert_id = 0;
+		public int $insert_id = 0, $errno = 0;
+		public bool $ready = true;
 		/** Called once, just before the next update of an order: another request at that moment. */
 		public ?Closure $meanwhile = null;
 
@@ -183,11 +197,21 @@ namespace {
 				$this->meanwhile = null;
 				$meanwhile();
 			}
+			return $this->answer(fn() => preg_match('/^\s*SELECT/', $sql) ? count($this->pdo->query($this->sql($sql))->fetchAll()) : $this->pdo->exec($this->sql($sql)), false);
+		}
+
+		/** What a query gives, or its error with MySQL's number. */
+		private function answer(callable $query, mixed $failed): mixed
+		{
+			[$this->last_error, $this->errno] = ['', 0];
 			try {
-				return $this->pdo->exec($this->sql($sql));
+				return $query();
 			} catch (PDOException $e) {
 				$this->last_error = str_replace('UNIQUE constraint failed', 'Duplicate entry', $e->getMessage());
-				return false;
+				$this->errno = $e->errorInfo[1] ?? $e->getCode();
+				if (str_contains($this->last_error, 'no such table'))
+					$this->errno = 1146;
+				return $failed;
 			}
 		}
 
@@ -196,13 +220,18 @@ namespace {
 			return $this->pdo->query($this->sql($sql))->fetch(PDO::FETCH_ASSOC) ?: null;
 		}
 
-		public function get_results(string $sql, string $output = ''): array { return $this->pdo->query($this->sql($sql))->fetchAll(PDO::FETCH_ASSOC); }
+		public function get_results(string $sql, string $output = ''): array { return $this->answer(fn() => $this->pdo->query($this->sql($sql))->fetchAll(PDO::FETCH_ASSOC), []); }
 		public function get_col(string $sql): array { return $this->pdo->query($this->sql($sql))->fetchAll(PDO::FETCH_COLUMN); }
-		public function get_var(string $sql): mixed { return $this->pdo->query($this->sql($sql))->fetchColumn(); }
+		public function get_var(string $sql): mixed { return $this->answer(fn() => $this->pdo->query($this->sql($sql))->fetch(PDO::FETCH_NUM)[0] ?? null, null); }
 
 		public function insert(string $table, array $row): int|false
 		{
-			$n = $this->query("INSERT INTO `$table` (`" . implode('`,`', array_keys($row)) . '`) VALUES (' . implode(',', array_map(fn($v) => $v === null ? 'NULL' : $this->pdo->quote((string)$v), $row)) . ')');
+			$sql = "INSERT INTO `$table` (`" . implode('`, `', array_keys($row)) . '`) VALUES (' . implode(', ', array_map(fn($v) => $v === null ? 'NULL' : $this->pdo->quote((string)$v), $row)) . ')';
+			foreach ($GLOBALS['filters']['query'] ?? [] as $filter)
+				$sql = $filter($sql);
+			if ($meanwhile = $GLOBALS['before_insert'][$table] ?? null)
+				$meanwhile();
+			$n = $this->query($sql);
 			$this->insert_id = (int)$this->pdo->lastInsertId();
 			return $n;
 		}
@@ -215,17 +244,29 @@ namespace {
 
 		private function sql(string $sql): string
 		{
+			foreach ($GLOBALS['refused'] ?? [] as $table => $number) {
+				// A list: one answer after the other, null when it works
+				if (str_contains($sql, "`$table`") && $number = is_array($number) ? array_shift($GLOBALS['refused'][$table]) : $number)
+					throw new PDOException('command denied', $number);
+			}
 			foreach ($GLOBALS['missing'] ?? [] as $column) {
 				if (str_contains($sql, '`tbl_commande`') && str_contains($sql, "`$column`"))
 					throw new PDOException("Unknown column '$column'");
 			}
-			return $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? str_replace(['INSERT IGNORE', 'LEFT(`facture_id`, 11)'], ['INSERT OR IGNORE', 'SUBSTR(`facture_id`, 1, 11)'], $sql) : $sql;
+			return $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? str_replace(['INSERT IGNORE', 'LEFT(`facture_id`, 11)', ' FROM DUAL', 'ON DUPLICATE KEY UPDATE', 'VALUES(`version`)', 'VALUES(`vu`)'],
+				['INSERT OR IGNORE', 'SUBSTR(`facture_id`, 1, 11)', '', 'ON CONFLICT DO UPDATE SET', '`excluded`.`version`', '`excluded`.`vu`'], $sql) : $sql;
 		}
 	}
 
 	function __(string $text, string $domain = ''): string { return $text; }
 	function esc_html__(string $text, string $domain = ''): string { return $text; }
+	function esc_html(string $text): string { return htmlspecialchars($text); }
+	function esc_attr(mixed $text): string { return htmlspecialchars((string)$text); }
 	function add_action(): void {}
+	function add_filter(string $name, callable $filter): void { $GLOBALS['filters'][$name][] = $filter; }
+	function remove_filter(string $name, callable $filter): void { $GLOBALS['filters'][$name] = array_filter($GLOBALS['filters'][$name], fn($one) => $one !== $filter); }
+	function get_option(string $name): string { return $GLOBALS['options'][$name] ?? ''; }
+	function update_option(string $name, string $value): void { $GLOBALS['options'][$name] = $value; }
 	function wp_enqueue_style(): void {}
 	function wp_enqueue_script(): void {}
 	function wp_localize_script(): void {}
@@ -256,6 +297,7 @@ namespace {
 	if (!getenv('PKMGMT_TEST_DSN')) {
 		$last = 0;
 		$wpdb->pdo->sqliteCreateFunction('LAST_INSERT_ID', function (int ...$n) use (&$last): int { return $last = $n[0] ?? $last; });
+		$wpdb->pdo->sqliteCreateFunction('UTC_TIMESTAMP', fn(): string => gmdate('Y-m-d H:i:s'));
 		$wpdb->pdo->sqliteCreateFunction('REGEXP', fn(string $pattern, string $text): int => preg_match("/$pattern/", $text));
 		$wpdb->pdo->sqliteCreateFunction('GET_LOCK', function (string $name) { $GLOBALS['locks'][] = $name; return $GLOBALS['lock'] ?? 1; });
 		$wpdb->pdo->sqliteCreateFunction('RELEASE_LOCK', function (string $name) { $GLOBALS['unlocked'][] = $name; return 1; });

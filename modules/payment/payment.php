@@ -2,6 +2,7 @@
 
 namespace ParkingManagement;
 
+use Booking\MovedParking;
 use Booking\Order;
 use Booking\OrderLink;
 use Booking\Site;
@@ -53,7 +54,7 @@ class Payment implements IShortcode, IParkingManagement
 		$this->order_id = (int)$_GET['order_id'];
 		// The links of the emails sent before these codes existed still open the payment, but its
 		// cancellation address then carries no code either
-		OrderLink::isValid($this->order_id, 'payment', 'confirmation');
+		$own = OrderLink::isValid($this->order_id, 'payment', 'confirmation');
 		$order = $this->resolveSiteFromOrder();
 		if (!$this->isEnabled())
 			return '';
@@ -61,6 +62,11 @@ class Payment implements IShortcode, IParkingManagement
 			return '';
 		if ($order !== null && Order::isCancelled($order))
 			return esc_html__('This booking can no longer be paid online. Please contact us.', 'parking-management');
+		if ($order !== null) {
+			$parking = MovedParking::of((int)$order['site_id']);
+			if (!$parking->isOpen())
+				return $parking->unpaidNotice($order, $this->order_id, Site::findByLegacySiteId($order['parking_id']) ?? [], $own);
+		}
 		return match ($this->provider) {
 			'payplug', 'mypos', 'stripe' => $this->run_provider(),
 			default => sprintf('[parking-management type="payment" payment_provider="%s"]', $this->provider)

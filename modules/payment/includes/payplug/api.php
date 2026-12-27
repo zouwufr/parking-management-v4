@@ -80,7 +80,8 @@ class PayplugAPI extends API
 				$amount = ($resource->amount / 100);
 				$payment_id = PaymentID::PAYPLUG;
 				$order = new Order();
-				$order->update_payment((int)$order_id, $payment_date, $amount, $payment_id);
+				$order->update_payment((int)$order_id, $payment_date, $amount, $payment_id, (string)$resource->id,
+					static fn(): string => date('Y-m-d H:i:s', $resource->hosted_payment->paid_at));
 				Logger::info("payplug.api.create_item", ['message' => "record payment status recorded", 'order_id' => $order_id, 'amount' => $amount]);
 				return new WP_REST_Response(null, WP_Http::NO_CONTENT);
 			}

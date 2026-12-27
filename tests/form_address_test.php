@@ -25,6 +25,7 @@ namespace ParkingManagement\database {
 		public static function getError(): string { return ''; }
 		public static function hasColumn(): bool { return true; }
 		public static function lockName(string $subject): string { return 'pkmgmt_' . sha1($subject); }
+		public static function errno(): int { return 1146; }
 	}
 }
 
@@ -39,9 +40,12 @@ namespace {
 	{
 		public string $last_error = '';
 		public int $insert_id = 5;
+		public bool $ready = true;
 
 		public function prepare(string $sql): string { return $sql; }
 		public function get_row(): ?array { return null; }
+		/** No table: no car park has moved. */
+		public function get_results(): array { $this->last_error = 'no such table'; return []; }
 		public function get_var(): ?string { return '1'; }
 		public function insert(string $table): int { $GLOBALS['written'][] = $table; return 1; }
 	}
@@ -54,6 +58,8 @@ namespace {
 	function wp_unslash(mixed $value): mixed { return is_array($value) ? array_map('wp_unslash', $value) : stripslashes($value); }
 	function slashed(mixed $value): mixed { return is_array($value) ? array_map('slashed', $value) : addslashes($value); }
 	function add_action(): void {}
+	function get_option(): string { return ''; }
+	function update_option(): void {}
 	function wp_enqueue_style(): void {}
 	function wp_enqueue_script(): void {}
 	function wp_localize_script(): void {}
@@ -233,7 +239,9 @@ namespace {
 		'includes/controller.php: wp_redirect($url);', // home page form, above
 		'includes/controller.php: wp_redirect(\'/\' . ltrim(strtok($_SERVER[\'REQUEST_URI\'], \'?\'), \'/\\\\\') . ($stay === \'\' ? \'\' : "?$stay"));',
 		'modules/booking/booking.php: wp_redirect($paid_page ?: $this->confirmationPage($order_id, $site));',
+		'modules/booking/booking.php: wp_redirect($paid_page ?: $this->confirmationPage($order_id, $site));', // same, once the car park has moved
 		'modules/booking/booking.php: wp_redirect($this->confirmationPage($order_id, $site));',
+		'modules/booking/includes/moved_parking.php: http_build_query($address + [\'site\' => (string)wp_parse_url(home_url(), PHP_URL_HOST)]);', // the stay only, see moved_parking_test.php
 		'modules/booking/includes/supabase_client.php: http_build_query($query);', // asks Supabase for a car park or an option
 		'modules/payment/includes/payplug.php: wp_redirect($this->payment_url);',
 		'modules/payment/includes/stripe.php: wp_redirect($this->payment_url);',
