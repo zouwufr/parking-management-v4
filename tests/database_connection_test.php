@@ -107,7 +107,7 @@ namespace {
 
 	// Lost, then refused, then back
 	$first->dbh = null;
-	$check('lost: not taken for an answer', is_int(database::failure($first)), true);
+	$check('lost: not taken for an answer', [is_int(database::failure($first)), database::isGone($first)], [true, true]);
 	wpdb::$refused = true;
 	$second = database::connect();
 	$check('lost: replaced', [$second === $first, $second->ready, is_int(database::failure($second))], [false, false, true]);
@@ -115,6 +115,9 @@ namespace {
 	wpdb::$refused = false;
 	$third = database::connect();
 	$check('back: shared again', [$third->ready, database::failure($third), database::connect() === $third], [true, null, true]);
+	foreach ([0 => false, 1062 => false, 1317 => false, 3024 => false, 2006 => true, 2013 => true, 4031 => true] as $errno => $gone)
+		$check("error $errno: " . ($gone ? 'cut' : 'still there'), database::isGone($third), $gone);
+	$errno = 0;
 	$check('no other connection', $opened(), 3);
 
 	// Full: asked again once per request, and only then

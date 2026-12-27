@@ -333,6 +333,43 @@ $lock = 0;
 if ($sqlite) $check('waited in vain: says so', $send($form()), ['This booking is being recorded. Please wait a moment, then send the form again.', [], 0]);
 $lock = null;
 
+// --- No connection when the form arrives, and one just after: asked to try again, nothing saved
+$wait = 'The bookings of this car park are being updated. Please try again in a few minutes.';
+foreach ([1, 2, 3] as $times) {
+	$a = $form();
+	$no_connection = $times;
+	$check("no connection $times times: says so", $send($a), [$wait, [], 0]);
+	$no_connection = 0;
+	$check('.. sent again: booked, then the same order', [$send($a)[2], $send($a)[2]], [1, 0]);
+}
+foreach (['the same browser' => ME, 'another browser' => OTHER] as $who => $browser) {
+	$a = $form();
+	$second = null;
+	$before = $newest();
+	$click = function () use ($send, $a, $browser, &$second, &$before_insert): void {
+		$before_insert = [];
+		$request = [$_POST, $_REQUEST, $_COOKIE];
+		$second = $send($a, $browser);
+		[$_POST, $_REQUEST, $_COOKIE] = $request;
+	};
+	$no_connection = 1;
+	$before_insert = ['tbl_commande' => $click];
+	$first = $send($a);
+	if ($second === null)
+		$click();
+	$check("double click, no connection for the first, $who: one order", [$first, $second[2], $newest() - $before], [[$wait, [], 0], 1, 1]);
+}
+if ($sqlite) {
+	$taken = [$locks, $unlocked];
+	foreach ([2006, 2013, 4031] as $lock_error)
+		$check("connection cut while waiting ($lock_error): says so", $send($form()), [$wait, [], 0]);
+	foreach ([1317, 3024] as $lock_error)
+		$check("other error ($lock_error): booked", $send($form())[2], 1);
+	$lock_error = 0;
+	// No lock was taken here
+	[$locks, $unlocked] = $taken;
+}
+
 // --- Recorded by another request while this one waits for the lock: what is read after the wait counts
 foreach ($sqlite ? ['the same browser' => ME, 'another browser' => OTHER] : [] as $who => $browser) {
 	$a = $form();

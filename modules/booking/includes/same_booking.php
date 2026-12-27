@@ -44,12 +44,17 @@ class SameBooking
 	 * goes with the connection, so it never outlives this request. Member takes a second lock on the
 	 * same connection meanwhile: MySQL keeps both since 5.7.5, MariaDB since 10.0.2.
 	 *
-	 * @throws Exception when the same booking is still being recorded
+	 * @throws Exception when the same booking is still being recorded, or when there is no connection
 	 */
 	public function lock(): void
 	{
-		$this->conn = database::connect() ?: null;
-		$got = $this->conn?->get_var($this->conn->prepare('SELECT GET_LOCK(%s, %d)', [$this->lock, self::WAIT]));
+		$conn = database::connect() ?: null;
+		$got = $conn?->get_var($conn->prepare('SELECT GET_LOCK(%s, %d)', [$this->lock, self::WAIT]));
+		if ($got === null && ($conn === null || database::isGone($conn))) {
+			Logger::error('same_booking.lock', ['message' => 'no connection', 'error' => $conn === null ? 0 : database::errno($conn)]);
+			throw new Exception(__('The bookings of this car park are being updated. Please try again in a few minutes.', 'parking-management'));
+		}
+		$this->conn = $conn;
 		if ($got === null) {
 			Logger::error('same_booking.lock', ['message' => 'no lock, going on without']);
 		} elseif ((int)$got !== 1) {

@@ -10,6 +10,8 @@ class database {
 
 	/** The server takes no more connections: in all, of this login, or by its quota. */
 	private const FULL = [1040, 1203, 1226];
+	/** The connection was cut: 4031 is MySQL's own number, since 8.0.24. */
+	private const LOST = [2006, 2013, 4031];
 
 	private static array $error = [];
 	/** Connection of this request, and the settings that it was opened with. */
@@ -130,6 +132,12 @@ class database {
 	public static function failure(wpdb $conn): ?int
 	{
 		return self::isConnected($conn) && $conn->last_error === '' ? null : self::errno($conn);
+	}
+
+	/** Whether there is no connection any more, or never was: any other failure leaves it working. */
+	public static function isGone(wpdb $conn): bool
+	{
+		return !self::isConnected($conn) || in_array(self::errno($conn), self::LOST, true);
 	}
 
 	public static function getError(): array
