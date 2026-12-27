@@ -31,9 +31,11 @@ for ($code = 1; $code <= 0xFFFF; $code++) {
 }
 $check('characters kept', $kept, 255);
 
-foreach (['Dupont' => 'Dupont', 'Zoé Œuvré – l’été €' => 'Zoé Œuvré – l’été €', 'Łukasz Şahin' => 'Lukasz Sahin', 'ŁÓDŹ' => 'LÓDZ', 'Škoda' => 'Škoda', 'Əliyev' => 'Eliyev', "e\u{301}t" => 'et', "a\u{200B}b" => 'ab', '😀' => '?', '' => ''] as $typed => $saved) {
+foreach (['Dupont' => 'Dupont', 'Zoé Œuvré – l’été €' => 'Zoé Œuvré – l’été €', 'Łukasz Şahin' => 'Lukasz Sahin', 'ŁÓDŹ' => 'LÓDZ', 'Škoda' => 'Škoda', 'Əliyev' => 'Eliyev', "e\u{301}t" => 'et', "a\u{200B}b" => 'ab', '' => ''] as $typed => $saved) {
 	$check($typed, latin1Text((string)$typed), $saved);
 }
+// iconv gives the smiley or a question mark, depending on the system
+$check('emoji', in_array(latin1Text('😀'), ['?', ':-D'], true), true);
 $check('invalid bytes', latin1Text("a\xE9b"), 'a?b');
 $locale = setlocale(LC_CTYPE, 0);
 latin1Text('Ṽ');
