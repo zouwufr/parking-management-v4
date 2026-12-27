@@ -13,7 +13,7 @@ namespace ParkingManagement {
 		public function prop(string $name): array { return $name === 'sites' ? $GLOBALS['sites'] : []; }
 	}
 	class DatesRange { public static function convertDate(string $date): string { return $date; } }
-	class Booked { public static function is(): bool { return $GLOBALS['refuse']; } }
+	class Booked { public static function is(string $day): bool { return in_array($GLOBALS['refuse'], [true, $day], true); } }
 }
 
 namespace ParkingManagement\database {
@@ -159,6 +159,10 @@ namespace {
 	$check('refused: no redirection', $request([], $booking), null);
 	[$html, $fields, $alert, $dom] = $page('form');
 	$check('refused: the reason is shown', $alert, 'Car park is full on 2031-03-02');
+	$refuse = '2031-03-05';
+	$check('full on the return day: said too', [$request([], $booking), $page('form')[2]], [null, 'Car park is full on 2031-03-05']);
+	$refuse = true;
+	$request([], $booking);
 	$sent = array_diff_key($booking, ['mobile' => 1, 'terminal' => 1]) + ['terminal[depart]' => '2', 'terminal[arrivee]' => '1'];
 	foreach ($sent as $name => $value) {
 		$check("refused: $name comes back", $fields[$name] ?? null, $value);

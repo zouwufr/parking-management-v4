@@ -87,18 +87,16 @@ class Order
 		$billing .= ',  ' . mb_strtoupper(self::PhoneCountry[$this->getData('pays')]['pays'], 'UTF-8');
 		$start_date = substr($this->getData('depart'), 0, 10);
 		$end_date = substr($this->getData('retour'), 0, 10);
-		if (Booked::is($start_date, $this->site)) {
-			Logger::info("order.create", "car park is full on " . DatesRange::convertDate($start_date));
-			throw new Exception(__("Car park is full on ", 'parking-management') . DatesRange::convertDate($start_date));
+		foreach ([$start_date, $end_date] as $day) {
+			if (Booked::is($day, $this->site)) {
+				Logger::info("order.create", "car park is full on " . DatesRange::convertDate($day));
+				throw new Exception(__("Car park is full on ", 'parking-management') . DatesRange::convertDate($day));
+			}
 		}
 		$start = DateTime::createFromFormat('Y-m-d', $start_date);
 		$end = DateTime::createFromFormat('Y-m-d', $end_date);
 		$start_hour = substr($this->getData('depart'), 11, 5);
 		$end_hour = substr($this->getData('retour'), 11, 5);
-		if (Booked::is($start_date, $this->site) || Booked::is($end_date, $this->site)) {
-			Logger::info("order.create", "car park is full");
-			return 0;
-		}
 
 		$search = implode(" ",
 			array(ucwords($this->getData('prenom')), ucwords($this->getData('nom')), ucwords($this->getData('email')),

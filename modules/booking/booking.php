@@ -120,8 +120,6 @@ class Booking implements IShortcode, IParkingManagement
 				$member->patch($member_id, $post);
 			$order = new Order();
 			$order_id = $order->create($member_id);
-			if ($order_id === 0)
-				exit(0);
 			$vehicle = new Vehicle();
 			$vehicle->create($order_id);
 
