@@ -23,6 +23,9 @@ require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "
 
 class Price implements IShortcode, IParkingmanagement
 {
+	/** What getPrice() reads. The forms send these fields only, and take only these from an address. */
+	public const FIELDS = ['site_id', 'depart', 'retour', 'type_id', 'parking_type', 'nb_pax', 'keep_keys', 'ev_charging', 'cancellation_insurance'];
+
 	/** Tariffs the last getPrice() priced with, see usedLegacyGrid(). */
 	private array $usedTariffs = [];
 
@@ -50,7 +53,7 @@ class Price implements IShortcode, IParkingmanagement
 				$page->table(),
 			);
 		} catch (Exception $e) {
-			Logger::error("price.shortcode", $e->getMessage());
+			Logger::error("price.shortcode", Logger::reason($e));
 			return '';
 		}
 	}
@@ -198,9 +201,7 @@ class Price implements IShortcode, IParkingmanagement
 					Logger::info("price.getPrice.holiday", ['end_date' => $end]);
 				}
 			} catch (Exception $e) {
-				Logger::error("price.getPrice.holiday", [
-					'error' => $e->getMessage()
-				]);
+				Logger::error("price.getPrice.holiday", ['error' => Logger::reason($e)]);
 				// Continue without holiday pricing if check fails
 			}
 
@@ -269,11 +270,7 @@ class Price implements IShortcode, IParkingmanagement
 			return $price;
 
 		} catch (Exception $e) {
-			Logger::error("price.getPrice.error", [
-				'error' => $e->getMessage(),
-				'trace' => $e->getTraceAsString(),
-				'request_data' => $data instanceof WP_REST_Request ? $data->get_params() : $data
-			]);
+			Logger::error("price.getPrice.error", ['error' => Logger::reason($e)]);
 			return [];
 		}
 	}

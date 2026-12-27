@@ -57,7 +57,7 @@ class HomeForm
 	}
 	public function quote(ParkingManagement $pm): string
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = Form::submitted();
 		return
 			Html::_div(
 				array('class' => 'col-6',),

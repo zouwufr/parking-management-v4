@@ -3,16 +3,21 @@
 namespace ParkingManagement;
 
 use ParkingManagement\database\database;
+use mysqli;
 use PKMGMT;
+use Throwable;
 use wpdb;
 
+/**
+ * Logs hold what an investigation needs (time, action, order number, car park, amount, error code),
+ * never a customer's details, a password, a session or a key: tests/logs_test.php checks it.
+ */
 class Logger
 {
 	private const logDirectory = WP_CONTENT_DIR . DS . 'logs' . DS . 'parking-management';
 	private static bool|wpdb $conn = false;
 	private static bool $useDatabase;
 	private static bool $useFile;
-	private static int $retention = 30;
 
 	private static array $info;
 	private static bool $configuring = false;
@@ -20,16 +25,31 @@ class Logger
 	public static function log(string $type, string $action, mixed $message): void
 	{
 		$date = date('Y-m-d H:i:s');
-		$ip = self::getClientIP();
 		$serializedMessage = self::serializeMessage($message);
-		$logEntry = "[$date] [$ip] [$type] [$action] - $serializedMessage";
+		$logEntry = "[$date] [$type] [$action] - $serializedMessage";
 
-		self::logToFile($logEntry);
+		$firstOfTheDay = self::logToFile($logEntry);
 		self::config();
 		if (self::$useDatabase)
-			self::logToDatabase($date, $ip, $type, $action, $serializedMessage);
-//		if (self::$useFile)
-//		self::cleanOldLogs();
+			self::logToDatabase($date, $type, $action, $serializedMessage);
+		if ($firstOfTheDay)
+			self::cleanOldLogs();
+	}
+
+	/**
+	 * What went wrong and where, without the values: the messages of MySQL, AWS and the payment
+	 * providers repeat what they refuse (a name, an email address). The ones of this plugin don't.
+	 */
+	public static function reason(Throwable|wpdb $failure): string
+	{
+		if ($failure instanceof wpdb) {
+			$code = $failure->dbh instanceof mysqli ? mysqli_errno($failure->dbh) : 'unknown';
+			// Without a code, WordPress refused before MySQL did: its message only names the columns
+			return $code === 0 ? $failure->last_error : "MySQL error $code";
+		}
+		$own = preg_match('#^' . preg_quote(dirname(__DIR__), '#') . '/(includes|modules)/#', $failure->getFile());
+		return ($own ? $failure->getMessage() : $failure::class . ' ' . $failure->getCode())
+			. ' (' . basename($failure->getFile()) . ':' . $failure->getLine() . ')';
 	}
 
 	public static function error(string $action, mixed $message): void
@@ -72,8 +92,6 @@ class Logger
 			self::$useDatabase = self::$info['logs']['database'] == '1';
 		if (empty(self::$useFile))
 			self::$useFile = self::$info['logs']['file'] == '1';
-		if (empty(self::$retention))
-			self::$retention = (int)self::$info['logs']['retention'] ?? 30;
 		if (!self::$conn)
 			self::$conn = database::connect();
 		if (self::$useFile && !is_dir(self::logDirectory)) {
@@ -93,18 +111,6 @@ class Logger
 		self::$configuring = false;
 	}
 
-	private static function getClientIP()
-	{
-		if (!empty($_SERVER['HTTP_CLIENT_IP'])) {
-			$ip = $_SERVER['HTTP_CLIENT_IP'];
-		} else if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-			$ip = $_SERVER['HTTP_X_FORWARDED_FOR'];
-		} else {
-			$ip = $_SERVER['REMOTE_ADDR'];
-		}
-		return $ip;
-	}
-
 	private static function serializeMessage($message): string
 	{
 		if (is_string($message)) {
@@ -114,47 +120,40 @@ class Logger
 		}
 	}
 
-	private static function logToFile($logEntry): void
+	/** @return bool whether this is the first line of the day */
+	private static function logToFile($logEntry): bool
 	{
 		if (!is_dir(self::logDirectory))
 			mkdir(self::logDirectory, 0755, true);
 
 		$filename = self::logDirectory . DS . date('Y-m-d') . '.log';
-		file_put_contents($filename, $logEntry . PHP_EOL, FILE_APPEND);
+		$firstOfTheDay = !file_exists($filename);
+		return file_put_contents($filename, $logEntry . PHP_EOL, FILE_APPEND) !== false && $firstOfTheDay;
 	}
 
-	private static function logToDatabase($date, $ip, $type, $action, $message): void
+	private static function logToDatabase($date, $type, $action, $message): void
 	{
-		self::$conn->insert('tbl_logs', ['date'=>$date, 'ip'=>$ip, 'type'=>$type, 'action'=>$action, 'message'=>$message]);
+		self::$conn->insert('tbl_logs', ['date'=>$date, 'ip'=>'', 'type'=>$type, 'action'=>$action, 'message'=>$message]);
 	}
 
+	/**
+	 * Deletes nothing unless the settings say after how many days, in "keep_days". The older
+	 * "retention" setting is not read: every website has one, from when it did nothing.
+	 */
 	private static function cleanOldLogs(): void
 	{
-		if (self::$useDatabase)
-			self::cleanOldDatabaseLogs();
-		if (self::$useFile)
-			self::cleanOldFileLogs();
-	}
-
-	private static function cleanOldFileLogs(): void
-	{
-		$files = glob(self::logDirectory . '/*.log');
-		$now = time();
-
-		foreach ($files as $file) {
-			if (is_file($file)) {
-				if ($now - filemtime($file) >= 60 * 60 * 24 * self::$retention) {
-					unlink($file);
-				}
+		$days = self::$info['logs']['keep_days'] ?? '';
+		if (!ctype_digit((string)$days) || (int)$days < 1) {
+			return;
+		}
+		$oldest = date('Y-m-d', strtotime("-$days days"));
+		foreach (glob(self::logDirectory . DS . '????-??-??.log') ?: [] as $file) {
+			if (basename($file, '.log') < $oldest) {
+				unlink($file);
 			}
 		}
-	}
-
-	private static function cleanOldDatabaseLogs(): void
-	{
-		$date = date('Y-m-d', strtotime("-" . self::$retention . " days"));
-		$query = "DELETE FROM `tbl_logs` WHERE `date` < %s";
-		$stmt = self::$conn->prepare($query, [$date]);
-		self::$conn->query($stmt);
+		if (self::$useDatabase) {
+			self::$conn->query(self::$conn->prepare("DELETE FROM `tbl_logs` WHERE `date` < %s", [$oldest]));
+		}
 	}
 }

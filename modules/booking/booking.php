@@ -35,6 +35,9 @@ class Booking implements IShortcode, IParkingManagement
 
 	private ParkingManagement $pm;
 
+	/** Why this request's booking was refused, for the form that it shows again. */
+	private static ?string $refusal = null;
+
 	public function __construct(ParkingManagement $pm)
 	{
 		$this->pm = $pm;
@@ -77,17 +80,7 @@ class Booking implements IShortcode, IParkingManagement
 
 	private function message(): string
 	{
-		$post = array_merge($_GET, $_POST);
-		if (array_key_exists("message", $post)) {
-			foreach ($post['message'] as $key => $value) {
-				return match ($key) {
-					'error' => Html::_alert('danger', $value),
-					'info' => Html::_alert('info', $value),
-					default => ''
-				};
-			}
-		}
-		return '';
+		return self::$refusal === null ? '' : Html::_alert('danger', esc_html(self::$refusal));
 	}
 
 
@@ -108,6 +101,11 @@ class Booking implements IShortcode, IParkingManagement
 		);
 	}
 
+	/**
+	 * Books, and sends the browser to the next page. A refused booking returns: WordPress then shows
+	 * the page of the form, filled in from this same request (see Form::submitted()). Nothing is
+	 * kept anywhere, and nothing goes to an address.
+	 */
 	public function record(): void
 	{
 		$post = array_merge($_GET, $_POST);
@@ -128,8 +126,8 @@ class Booking implements IShortcode, IParkingManagement
 			$vehicle->create($order_id);
 
 			$site = Site::current();
-			// Best-effort mirror to Supabase - never blocks or fails the booking itself,
-			// see SupabaseSync::pushOrder().
+			// Best-effort mirror to Supabase - never fails the booking itself, see
+			// SupabaseSync::pushOrder().
 			SupabaseSync::pushOrder($order_id, $site ?? []);
 
 			$payment = new Payment($this->pm);
@@ -150,20 +148,8 @@ class Booking implements IShortcode, IParkingManagement
 			exit(0);
 
 		} catch (Exception $e) {
-			Logger::error("booking.record", $e->getMessage());
-			// $current_shortcode_page is only ever assigned while the [parking-management]
-			// shortcode itself renders (includes/shortcode.php) - this code runs on the
-			// `init` hook instead, which always fires *before* that happens on this same
-			// request, so the global is unconditionally still "" here. wp_redirect("" . '?'
-			// . ...) resolves as a query-only relative reference, which browsers happen to
-			// resolve against the current path - fragile, and it stacked a duplicate
-			// message[error] param on every retry since the referer's own query string
-			// (including any previous message[error]) was never stripped. wp_get_referer()
-			// (the actual page the form was submitted from) is reliable here instead.
-			$page = strtok(wp_get_referer() ?: home_url(), '?');
-			unset($post['pkmgmt_action'], $post['submit2'], $post['message']);
-			wp_redirect($page . '?' . http_build_query($post) . '&message[error]=' . $e->getMessage());
-			exit(0);
+			Logger::error("booking.record", Logger::reason($e));
+			self::$refusal = $e->getMessage();
 		}
 	}
 

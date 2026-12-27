@@ -83,7 +83,7 @@ class Stripe implements IPayment
 
 			$amount = $session->amount_total / 100;
 			Logger::debug('stripe.updatePaymentStatus', [
-				'session_id' => $session_id,
+				'order_id' => $order_id,
 				'payment_status' => $session->payment_status,
 				'amount' => $amount,
 			]);
@@ -96,7 +96,9 @@ class Stripe implements IPayment
 			return true;
 		} catch (Exception|ApiErrorException $e) {
 			$message = [
-				'exception' => 'Stripe payment status update failed'
+				'exception' => 'Stripe payment status update failed',
+				'order_id' => $order_id,
+				'error' => Logger::reason($e)
 			];
 			if ($e instanceof ApiErrorException) {
 				$message["request_id"] = $e->getRequestId();
@@ -123,7 +125,6 @@ class Stripe implements IPayment
 			$test_enabled = $this->config['active-test'] === '1';
 			$secretKey = $test_enabled ? $this->properties['secret_key_test']['value'] : $this->properties['secret_key']['value'];
 			$customer = $this->getOrCreateClient($secretKey, $data);
-			Logger::debug("stripe.initPayment", ['customer' => $customer]);
 			$success_url = $this->properties['success_page']['value'] . "?from=provider&order_id={$this->order_id}" . '&session_id={CHECKOUT_SESSION_ID}';
 			$cancel_url = $this->properties['cancel_page']['value'] . "?" . OrderLink::query($this->order_id, 'cancellation');
 			$stripe = new StripeClient($secretKey);
@@ -153,9 +154,8 @@ class Stripe implements IPayment
 			return $checkout_session->url;
 		} catch (Exception|ApiErrorException $e) {
 			$message = [
-				'data' => $data,
-				'payload' => $payload ?? 'n/c',
-				'exception' => $e->getMessage()
+				'order_id' => $this->order_id,
+				'error' => Logger::reason($e)
 			];
 			if ($e instanceof ApiErrorException) {
 				$error = $e->getError(); // Using getError() instead of getStripeError()

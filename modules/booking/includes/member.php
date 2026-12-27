@@ -41,12 +41,11 @@ class Member
 	{
 		try {
 			$sql = "SELECT `id_membre` FROM `tbl_membre` WHERE `email` = %s";
-			if (!$row = $this->conn->get_row($this->conn->prepare($sql, [$email]), ARRAY_A))
+			if (!$row = $this->conn->get_row($this->conn->prepare($sql, [latin1Text($email)]), ARRAY_A))
 				return false;
 			return $row["id_membre"];
 		} catch (Exception $e) {
-			$post = array_merge($_GET, $_POST);
-			Logger::error("member.isMemberExists", ['data' => $post, 'error' => $e->getMessage()]);
+			Logger::error("member.isMemberExists", ['error' => Logger::reason($e)]);
 			return false;
 		}
 	}
@@ -59,12 +58,7 @@ class Member
 	public function create(): string
 	{
 		try {
-			$post = array_merge($_GET, $_POST);
-
-			// Log the incoming request data
-			Logger::info("member.create.request", [
-				'data' => array_diff_key($post, array_flip(['password'])) // Log request data excluding sensitive fields
-			]);
+			$post = latin1Text(array_merge($_GET, $_POST));
 
 			$password = generatePassword(8);
 
@@ -85,22 +79,19 @@ class Member
 				'afficher' => 1
 			];
 
-			Logger::info("member.create.request", ["member" => $this->member]);
 			// Validate required fields
 			$requiredFields = ['email', 'nom', 'prenom', 'code_postal'];
 			foreach ($requiredFields as $field) {
 				if (empty($this->member[$field])) {
 					Logger::error("member.create.validation", [
-						'missing_field' => $field,
-						'data' => array_diff_key($this->member, array_flip(['password']))
+						'missing_field' => $field
 					]);
 					throw new Exception("Required field missing: $field");
 				}
 			}
 			if ($this->conn->insert('tbl_membre', $this->member) === false ) {
 				Logger::error("member.create.execute", [
-					'errorInfo' => $this->conn->last_error,
-					'data' => array_diff_key($this->member, array_flip(['password']))
+					'error' => Logger::reason($this->conn)
 				]);
 				throw new Exception(__("Failed to create member", 'parking-management'));
 			}
@@ -109,16 +100,14 @@ class Member
 
 			// Log successful creation
 			Logger::info("member.create.success", [
-				'member_id' => $memberId,
-				'email' => $this->member['email']
+				'member_id' => $memberId
 			]);
 
 			return $memberId;
 
 		} catch (Exception $e) {
 			Logger::error("member.create.general", [
-				'error' => $e->getMessage(),
-				'data' => array_diff_key($this->member ?? [], array_flip(['password']))
+				'error' => Logger::reason($e)
 			]);
 			throw $e;
 		}
@@ -159,13 +148,12 @@ class Member
 		];
 
 		// Filter out any fields that aren't in the allowed list
-		$updateFields = array_intersect_key($fields, array_flip($allowedFields));
+		$updateFields = latin1Text(array_intersect_key($fields, array_flip($allowedFields)));
 
 		if (empty($updateFields)) {
 			Logger::error("member.patch", [
 				"message" => "No valid fields provided for update",
 				'member_id' => $member_id,
-				'fields' => $fields,
 			]);
 //			throw new Exception("No valid fields provided for update");
 			return false;
@@ -197,18 +185,16 @@ class Member
 			if ($result === false) {
 				Logger::error("member.patch", [
 					'member_id' => $member_id,
-					'fields' => $fields,
-					'errorInfo' => $this->conn->last_error
+					'error' => Logger::reason($this->conn)
 				]);
 				return false;
 			}
-			Logger::info("member.patch", "Member updated");
+			Logger::info("member.patch", ['message' => "Member updated", 'member_id' => $member_id]);
 			return true;
 		} catch (Exception $e) {
 			Logger::error("member.patch", [
 				'member_id' => $member_id,
-				'fields' => $fields,
-				'error' => $e->getMessage()
+				'error' => Logger::reason($e)
 			]);
 			return false;
 		}

@@ -52,7 +52,7 @@ class Vehicle extends API
 			$results = $conn->get_results(
 				$conn->prepare(
 					"SELECT `tbl_modele`.`id_modele`, `tbl_modele`.`titre`, `tbl_marque`.`titre` as `marque` FROM `tbl_modele` LEFT JOIN `tbl_marque` ON `tbl_marque`.`id_marque` = `tbl_modele`.`marque_id` WHERE (`tbl_modele`.`titre` LiKE %s OR `tbl_modele`.`titre` LiKE %s) ORDER BY `tbl_marque`.`titre` , `tbl_modele`.`titre` ",
-					["%" . sansAccent($request['term']) . "%", "%" . slug($request['term']) . "%"]
+					["%" . latin1Text(sansAccent($request['term'])) . "%", "%" . slug($request['term']) . "%"]
 				), ARRAY_A);
 			if (!empty($conn->last_error)) {
 				return new WP_Error("database_error", __("Database error.", 'parking-management'));
@@ -66,7 +66,7 @@ class Vehicle extends API
 			}
 			return rest_ensure_response($data);
 		} catch (Exception $e) {
-			Logger::error("vehicle.get_item", ['request'=>$request,'error'=>$e->getMessage()]);
+			Logger::error("vehicle.get_item", ['error' => Logger::reason($e)]);
 			return new WP_Error('error', $e->getMessage());
 		}
 	}

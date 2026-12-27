@@ -51,7 +51,7 @@ class Order
 		$pm = getParkingManagementInstance();
 		$this->pm = $pm;
 		$this->conn = database::connect();
-		$this->data = $_POST;
+		$this->data = latin1Text($_POST);
 		$site_id = $this->getData('site_id');
 		$this->site = !empty($site_id) ? Site::find($site_id) : Site::defaultSite();
 		if (empty($this->site)) {
@@ -171,12 +171,13 @@ class Order
 		if (database::hasColumn($this->conn, 'tbl_commande', 'source')) {
 			$order['source'] = wp_parse_url(home_url(), PHP_URL_HOST);
 		}
-		Logger::info("order.create", ['params' => $order]);
+		$summary = array_intersect_key($order, array_flip(['site_id', 'membre_id', 'depart', 'depart_heure', 'arrivee', 'arrivee_heure', 'nb_jour', 'total']));
+		Logger::info("order.create", $summary);
 
 		if ($this->conn->insert(
 			'tbl_commande',
 			$order) === false) {
-			Logger::error("order.create", ['message' => $this->conn->last_error, 'params' => $order]);
+			Logger::error("order.create", ['message' => Logger::reason($this->conn)] + $summary);
 			if ( str_contains($this->conn->last_error, 'Duplicate entry')) {
 				throw new Exception(__("Order already exist", 'parking-management'));
 			}
@@ -202,7 +203,7 @@ class Order
 			],
 			['id_commande' => $id]
 		) === false)
-			Logger::error("order.create", ["message" => "error during order update with remarque and facture_id", "facture_id" => $order['facture_id'], "remarque" => $order['remarque']]);
+			Logger::error("order.create", ["message" => "error during order update with remarque and facture_id", "order_id" => $id, "facture_id" => $order['facture_id'], "error" => Logger::reason($this->conn)]);
 
 		return $id;
 	}
@@ -270,7 +271,7 @@ class Order
 			]
 		));
 		if ($recorded === false) {
-			Logger::error("order.update_payment", ['message' => $this->conn->last_error, 'params' => $order_id]);
+			Logger::error("order.update_payment", ['message' => Logger::reason($this->conn), 'order_id' => $order_id]);
 			throw new Exception("payment order update failed");
 		}
 		if ($recorded && self::isCancelled($order)) {
@@ -295,7 +296,7 @@ class Order
 			[self::ON_HOLD, $order_id, OrderStatus::PAID->value, date('Y-m-d H:i:s')]
 		));
 		if ($held === false)
-			throw new Exception("order cancellation failed: {$this->conn->last_error}");
+			throw new Exception("order cancellation failed: " . Logger::reason($this->conn));
 		return $held > 0;
 	}
 
@@ -341,7 +342,7 @@ class Order
 			return 0;
 
 		} catch (InvalidArgumentException|Exception $e) {
-			Logger::error("order.isExists", ["message" => $e->getMessage(), "member_id" => $member_id]);
+			Logger::error("order.isExists", ["message" => Logger::reason($e), "member_id" => $member_id]);
 			return 0;
 		}
 	}
@@ -405,7 +406,7 @@ class Order
 		if ($number > 0 && $number <= 999) {
 			return $prefix . str_pad((string)$number, 3, '0', STR_PAD_LEFT);
 		}
-		Logger::error("order.nextBillNumber", ['message' => "no usable counter for $prefix in tbl_compteur_facture, using the order id", 'error' => $this->conn->last_error]);
+		Logger::error("order.nextBillNumber", ['message' => "no usable counter for $prefix in tbl_compteur_facture, using the order id", 'error' => Logger::reason($this->conn)]);
 		return null;
 	}
 

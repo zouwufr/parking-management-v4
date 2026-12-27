@@ -11,7 +11,7 @@ class SMS {
 	public static function send(array $sms, string $phone, string $message): bool
 	{
 		if (empty($message)) {
-			Logger::error("Message cannot be empty");
+			Logger::error("sms.send", "Message cannot be empty");
 			return false;
 		}
 		if (empty($sms)) {
@@ -59,7 +59,7 @@ class SMS {
 			Logger::info('sms.aws.sent', ['messageId' => $result['MessageId'] ?? null]);
 			return true;
 		} catch (AwsException $e) {
-			Logger::error("sms.aws",  $e->getMessage());
+			Logger::error("sms.aws", ['code' => $e->getAwsErrorCode(), 'http_status' => $e->getStatusCode()]);
 			return false;
 		}
 	}

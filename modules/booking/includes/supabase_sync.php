@@ -17,16 +17,61 @@ use Throwable;
  */
 class SupabaseSync
 {
+	/**
+	 * With a website key, the order is sent once the browser has its answer: the customer
+	 * doesn't wait for Supabase. The key itself never goes to the logs.
+	 */
 	public static function pushOrder(int $order_id, array $site): void
 	{
+		$website_key = self::websiteKey();
+		if ($website_key === '') {
+			self::tryPush($order_id, $site, '');
+			return;
+		}
+		register_shutdown_function(static function () use ($order_id, $site, $website_key): void {
+			self::finishResponse();
+			self::tryPush($order_id, $site, $website_key);
+		});
+	}
+
+	private static function websiteKey(): string
+	{
+		return trim((string)(getParkingManagementInstance()->prop('supabase')['website_key'] ?? ''));
+	}
+
+	/** Gives the browser its whole answer now, whatever this request still has to do. */
+	private static function finishResponse(): void
+	{
+		ignore_user_abort(true);
+		if (session_status() === PHP_SESSION_ACTIVE) {
+			session_write_close();
+		}
+		if (function_exists('fastcgi_finish_request')) {
+			fastcgi_finish_request();
+			return;
+		}
+		// Apache: a redirection, which has no content, is complete once its length is known.
+		if (!headers_sent() && !ob_get_length()) {
+			if (function_exists('apache_setenv')) {
+				apache_setenv('no-gzip', '1');
+			}
+			header('Content-Length: 0');
+			header('Connection: close');
+		}
+		while (ob_get_level() > 0 && @ob_end_flush()) ;
+		flush();
+	}
+
+	private static function tryPush(int $order_id, array $site, string $website_key): void
+	{
 		try {
-			self::push($order_id, $site);
+			self::push($order_id, $site, $website_key);
 		} catch (Throwable $e) {
 			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'error' => $e->getMessage()]);
 		}
 	}
 
-	private static function push(int $order_id, array $site): void
+	private static function push(int $order_id, array $site, string $website_key): void
 	{
 		$supabase_site_id = trim((string)($site['supabase_site_id'] ?? ''));
 		if ($supabase_site_id === '') {
@@ -54,16 +99,15 @@ class SupabaseSync
 
 		$reference_code = (string)($order['facture_id'] ?? ('PKMGMT-' . $order_id));
 
-		$customer = $client->rpc('get_or_create_customer', [
-			'p_first_name' => ucwords(self::repairText($member['prenom'] ?? '')),
-			'p_last_name' => ucwords(self::repairText($member['nom'] ?? '')),
-			'p_email' => strtolower((string)($member['email'] ?? '')),
-			'p_phone' => (string)($member['tel_port'] ?? ''),
-			'p_postal_code' => (string)($member['code_postal'] ?? ''),
-		]);
-		$customer_id = $customer['id'] ?? null;
-		if (empty($customer_id)) {
-			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'get_or_create_customer returned no id', 'response' => $customer]);
+		$customer = [
+			'first_name' => ucwords(self::repairText($member['prenom'] ?? '')),
+			'last_name' => ucwords(self::repairText($member['nom'] ?? '')),
+			'email' => strtolower((string)($member['email'] ?? '')),
+			'phone' => (string)($member['tel_port'] ?? ''),
+			'postal_code' => (string)($member['code_postal'] ?? ''),
+		];
+		$customer_id = $website_key === '' ? self::customerId($client, $customer, $order_id) : null;
+		if ($website_key === '' && $customer_id === null) {
 			return;
 		}
 
@@ -94,7 +138,7 @@ class SupabaseSync
 		$departure_at = \DateTime::createFromFormat('Y-m-d H:i:s', trim(($order['depart'] ?? '') . ' ' . ($order['depart_heure'] ?? '00:00:00')), $tz);
 		$return_at = \DateTime::createFromFormat('Y-m-d H:i:s', trim(($order['arrivee'] ?? '') . ' ' . ($order['arrivee_heure'] ?? '00:00:00')), $tz);
 		if (!$departure_at || !$return_at) {
-			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'could not parse departure/return dates', 'order' => $order]);
+			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'could not parse departure/return dates']);
 			return;
 		}
 
@@ -132,6 +176,16 @@ class SupabaseSync
 			}
 		}
 
+		if ($website_key !== '') {
+			if (self::sendWithKey($client, $website_key, $order_id, $payload, $customer)) {
+				return;
+			}
+			$payload['customer_id'] = self::customerId($client, $customer, $order_id);
+			if ($payload['customer_id'] === null) {
+				return;
+			}
+		}
+
 		try {
 			$booking_id = $client->rpc('create_booking', ['payload' => $payload]);
 		} catch (Exception $e) {
@@ -144,11 +198,82 @@ class SupabaseSync
 		}
 
 		if (!is_string($booking_id) || $booking_id === '') {
-			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'create_booking returned no id', 'response' => $booking_id]);
+			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'create_booking returned no id']);
 			return;
 		}
 
 		Logger::info('supabase_sync.push', ['order_id' => $order_id, 'supabase_booking_id' => $booking_id, 'message' => 'mirrored to Supabase']);
+	}
+
+	private static function customerId(SupabaseClient $client, array $customer, int $order_id): ?string
+	{
+		$answer = $client->rpc('get_or_create_customer', array_combine(
+			array_map(static fn(string $field): string => "p_$field", array_keys($customer)), $customer));
+		if (empty($answer['id'])) {
+			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'get_or_create_customer returned no id']);
+			return null;
+		}
+		return (string)$answer['id'];
+	}
+
+	/**
+	 * Sends the order and its customer in one call. Sending the same order again changes nothing.
+	 * False when the key is the problem and not the order: it is then sent without the key.
+	 */
+	private static function sendWithKey(SupabaseClient $client, string $website_key, int $order_id, array $payload, array $customer): bool
+	{
+		unset($payload['customer_id']);
+		try {
+			$answer = $client->rpc('create_website_booking', ['p_key' => $website_key,
+				'p_order' => $payload + ['parkineo_order_id' => $order_id, 'customer' => $customer]]);
+		} catch (Exception $e) {
+			if ($e->getCode() !== 404) {
+				throw $e;
+			}
+			$answer = ['code' => 'keys_not_available'];
+		}
+		$log = ['order_id' => $order_id, 'reference_code' => $payload['reference_code']];
+		if (($answer['result'] ?? '') === 'saved') {
+			Logger::info('supabase_sync.push', $log + ['saved_as' => $answer['saved_as'] ?? '', 'message' => 'mirrored to Supabase with the website key']);
+			return true;
+		}
+		$code = (string)($answer['code'] ?? '');
+		Logger::error('supabase_sync.push', $log + ['message' => 'refused with the website key', 'code' => $code]);
+		return !in_array($code, ['invalid_key', 'site_not_allowed', 'keys_not_available'], true);
+	}
+
+	/**
+	 * What Supabase says of the website key, for the settings page. Creates nothing there.
+	 *
+	 * @return array{status: string, hint: string, allowed: string[], missing: string[]}|null null without a key.
+	 *         status: accepted, refused or unknown (no answer). missing: this website's car parks that the key can't sell.
+	 */
+	public static function checkKey(): ?array
+	{
+		$website_key = self::websiteKey();
+		if ($website_key === '') {
+			return null;
+		}
+		$pm = getParkingManagementInstance();
+		$check = ['status' => 'unknown', 'hint' => substr($website_key, -4), 'allowed' => [], 'missing' => []];
+		try {
+			$config = $pm->prop('supabase');
+			$answer = (new SupabaseClient(trim((string)$config['url']), trim((string)$config['key']), 3))->rpc('check_website_key', ['p_key' => $website_key]);
+		} catch (Throwable $e) {
+			Logger::error('supabase_sync.checkKey', $e->getMessage());
+			return $check;
+		}
+		if (($answer['result'] ?? '') !== 'accepted') {
+			return ['status' => 'refused'] + $check;
+		}
+		$allowed = array_column($answer['sites'] ?? [], 'name', 'id');
+		foreach ((array)$pm->prop('sites') as $site) {
+			$id = strtolower(trim((string)($site['supabase_site_id'] ?? '')));
+			if ($id !== '' && ($site['active'] ?? '0') == '1' && !isset($allowed[$id])) {
+				$check['missing'][] = (string)($site['name'] ?? $id);
+			}
+		}
+		return ['status' => 'accepted', 'allowed' => array_values($allowed)] + $check;
 	}
 
 	/** The Supabase slot type a parking type (ext 0, int 1, valet 2) is sold as, or null. */

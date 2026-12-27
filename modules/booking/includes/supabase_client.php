@@ -76,7 +76,9 @@ class SupabaseClient
 		$code = wp_remote_retrieve_response_code($response);
 		$raw = wp_remote_retrieve_body($response);
 		if ($code < 200 || $code >= 300) {
-			throw new Exception("Supabase request to {$path} returned HTTP {$code}: {$raw}", (int)$code);
+			// The code only: the rest of the answer can repeat what was sent, and this text is logged
+			$error = json_decode($raw, true)['code'] ?? 'no code';
+			throw new Exception("Supabase request to {$path} returned HTTP {$code}, {$error}", (int)$code);
 		}
 
 		if ($raw === '') {

@@ -79,11 +79,11 @@ class Mail
 
 			// Send the email
 			$mail->send();
-			Logger::info("mail.send", "mail was sent to $to");
 			return true;
 		} catch (Exception $e) {
-			Logger::error("mail.send",  $e->getMessage());
-			Logger::error("mail.send", "mail is failed: " . $mail->ErrorInfo);
+			// The mail server's answer, without the addresses it repeats
+			$error = preg_replace('/\S+@\S+/', '(address)', $e->getMessage());
+			Logger::error("mail.send", $error);
 			return false;
 		}
 	}

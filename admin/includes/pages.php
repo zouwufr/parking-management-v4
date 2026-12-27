@@ -2,6 +2,7 @@
 
 namespace ParkingManagement\Admin;
 
+use Booking\SupabaseSync;
 use Booking\Terminal;
 use ParkingManagement\Html;
 use ParkingManagement\Logger;
@@ -465,7 +466,13 @@ class Pages
 	{
 		echo '<p class="description">' . esc_html__('Company address/RCS/email live on each site now (a site can be a different legal company) - see the Info tab on each site below.', 'parking-management') . '</p>';
 		echo '<div class="' . $box['id'] . '-fields">';
-		echo self::_field_checkbox('info-logs', 'info_field', 'pkmgmt-info[logs]', 'Logs', $info['logs']);
+		echo self::_field_checkbox('info-logs', 'info_field', 'pkmgmt-info[logs]', 'Logs', array_intersect_key($info['logs'], ['database' => '', 'file' => '']));
+		echo Html::_div(['class' => 'info_field'],
+			Html::_label('info-logs-keep-days', esc_html__('Delete the logs after (days)', 'parking-management')),
+			'<br/>',
+			Html::_index('number', 'info-logs-keep-days', 'pkmgmt-info[logs][keep_days]', ['min' => '1', 'value' => esc_attr($info['logs']['keep_days'] ?? '')]),
+			'<p class="description">' . esc_html__('Empty: no log is ever deleted.', 'parking-management') . '</p>'
+		);
 		echo '</div>';
 	}
 
@@ -495,8 +502,42 @@ class Pages
 		$contents[] = '<div class="' . $box['id'] . '-fields">';
 		$contents[] = self::_field($fieldPrefix . '-url', 'database_field', "{$fieldPrefix}[url]", esc_html__('Project URL', 'parking-management'), $supabase['url'] ?? '');
 		$contents[] = self::_field_password($fieldPrefix . '-key', 'database_field', "{$fieldPrefix}[key]", esc_html__('API key', 'parking-management'), $supabase['key'] ?? '');
+		$contents[] = self::website_key($fieldPrefix);
 		$contents[] = '</div>';
 		echo self::_fieldset('Supabase', ...$contents);
+	}
+
+	/** The secret key of this website: typed once, then only its last 4 characters are shown. */
+	private static function website_key(string $fieldPrefix): string
+	{
+		$check = SupabaseSync::checkKey();
+		$contents = [
+			Html::_label($fieldPrefix . '-website-key', esc_html__('Website key', 'parking-management')),
+			'<br/>',
+			// Not a password field: browsers would fill it in with the password of the user.
+			Html::_index('text', $fieldPrefix . '-website-key', "{$fieldPrefix}[website_key]", [
+				'class' => 'wide', 'size' => 80, 'value' => '', 'autocomplete' => 'off', 'spellcheck' => 'false',
+				'placeholder' => $check ? '•••••••• ' . esc_attr($check['hint']) : '',
+			]),
+		];
+		if (!$check) {
+			$contents[] = '<p class="description">' . esc_html__('No key: reservations are sent with the API key only.', 'parking-management') . '</p>';
+			return Html::_div(['class' => 'database_field'], ...$contents);
+		}
+		[$color, $text] = match ($check['status']) {
+			'accepted' => ['success', sprintf(esc_html__('Key accepted, for: %s.', 'parking-management'), esc_html(implode(', ', $check['allowed'])))],
+			'refused' => ['danger', esc_html__('Key refused. Reservations are sent with the API key only.', 'parking-management')],
+			default => ['warning', esc_html__('The key could not be checked: no answer from Supabase.', 'parking-management')],
+		};
+		if ($check['missing']) {
+			$text .= ' ' . sprintf(esc_html__('This key does not work for: %s.', 'parking-management'), esc_html(implode(', ', $check['missing'])));
+			$color = 'danger';
+		}
+		$contents[] = '<p class="text-' . $color . '">' . $text . '</p>';
+		$contents[] = '<p class="description">' . esc_html__('Type another key to replace it. Leave empty to keep it.', 'parking-management') . '</p>';
+		$contents[] = Html::_index('checkbox', $fieldPrefix . '-website-key-remove', "{$fieldPrefix}[website_key_remove]", ['value' => '1']);
+		$contents[] = Html::_label($fieldPrefix . '-website-key-remove', esc_html__('Remove the key', 'parking-management'));
+		return Html::_div(['class' => 'database_field'], ...$contents);
 	}
 
 	private static function payment($id, $payment, $name): void

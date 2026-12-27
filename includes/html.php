@@ -9,7 +9,7 @@ class Html
 	{
 		$result = '';
 		foreach ($attr as $key => $value) {
-			$result .= $key . '="' . $value . '" ';
+			$result .= $key . '="' . esc_attr($value) . '" ';
 		}
 		return trim($result);
 	}

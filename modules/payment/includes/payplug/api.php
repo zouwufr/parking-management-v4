@@ -71,10 +71,8 @@ class PayplugAPI extends API
 			Payplug::init(array(
 				'secretKey' => $secretKey
 			));
-			Logger::debug("payplug.api.create_item", $request->get_body());
-
 			$resource = Notification::treat($request->get_body());
-			Logger::info("payplug.api.create_item", ['resource' => $resource]);
+			Logger::info("payplug.api.create_item", ['id' => $resource->id ?? null, 'paid' => $resource->is_paid ?? null, 'amount' => $resource->amount ?? null]);
 			if ($resource instanceof APIResource && $resource->is_paid) {
 				$order_id = $resource->metadata['id_commande'];
 				$payment_date = date('Y-m-d H:i:s', $resource->hosted_payment->paid_at);
@@ -83,7 +81,7 @@ class PayplugAPI extends API
 				$payment_id = PaymentID::PAYPLUG;
 				$order = new Order();
 				$order->update_payment((int)$order_id, $payment_date, $amount, $payment_id);
-				Logger::info("payplug.api.create_item", "record payment status recorded");
+				Logger::info("payplug.api.create_item", ['message' => "record payment status recorded", 'order_id' => $order_id, 'amount' => $amount]);
 				return new WP_REST_Response(null, WP_Http::NO_CONTENT);
 			}
 			if ($resource instanceof APIResource && $resource->failure) {
@@ -91,7 +89,7 @@ class PayplugAPI extends API
 				return new WP_REST_Response(null, WP_Http::NO_CONTENT);
 			}
 		} catch (PayplugException|Exception $e) {
-			Logger::warning("payplug.api.create_item", $e->getMessage());
+			Logger::warning("payplug.api.create_item", Logger::reason($e));
 			if ( $e->getMessage() == "The resource you requested could not be found.")
 				new WP_REST_Response(null, WP_Http::NO_CONTENT);
 			return new WP_Error(

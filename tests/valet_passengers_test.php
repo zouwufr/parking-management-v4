@@ -79,6 +79,7 @@ namespace {
 	function add_action(string $hook, callable $callback): void {}
 	function esc_html__(string $text, string $domain = ''): string { return $text; }
 	function esc_attr(mixed $text): string { return (string)$text; }
+	function wp_unslash(mixed $value): mixed { return $value; }
 	function esc_html(mixed $text): string { return (string)$text; }
 	function __(string $text, string $domain = ''): string { return $text; }
 	function remove_accents(mixed $text): string { return (string)$text; }
@@ -86,6 +87,7 @@ namespace {
 	function home_url(): string { return 'https://example.com'; }
 	function wp_parse_url(string $url, int $part): mixed { return parse_url($url, $part); }
 	function sansAccent(string $text): string { return $text; }
+	function latin1Text(mixed $text): mixed { return $text; }
 	function getParkingManagementInstance(): object { return $GLOBALS['pm']; }
 
 	foreach (glob(__DIR__ . '/../includes/interfaces/*.php') as $file) {

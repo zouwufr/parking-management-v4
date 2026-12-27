@@ -208,6 +208,44 @@ function slug($to_slug, $separator = '-'): array|string|null
 	);
 }
 
+/**
+ * Text as the booking tables can hold it: they are latin1 (windows-1252 for MySQL), which turns
+ * the other letters into "?" and refuses to search them. What fits stays as it is; the rest
+ * becomes the nearest plain letter (Łukasz -> Lukasz), or "?" when there is none. Arrays are
+ * converted value by value, anything but text is left alone.
+ * Same rule as parkineo's lettresLatin1().
+ */
+function latin1Text(mixed $text): mixed
+{
+	if (is_array($text)) {
+		return array_map('latin1Text', $text);
+	}
+	if (!is_string($text)) {
+		return $text;
+	}
+	$unknown = '/[^\x00-\x7F\x{81}\x{8D}\x{8F}\x{90}\x{9D}\x{A0}-\x{FF}€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/u';
+	return preg_replace_callback($unknown, static function (array $match): string {
+		$letter = $match[0];
+		if (preg_match('/^[\p{Mn}\p{Cf}]$/u', $letter)) {
+			return ''; // accent typed apart from its letter, invisible mark
+		}
+		$plain = preg_match('/^\p{Latin}$/u', $letter) ? sansAccent(strtr($letter, ['Ə' => 'E', 'ə' => 'e'])) : $letter;
+		if ($plain === $letter) {
+			// Depends on the locale: C.UTF-8 knows the other latin letters, C the Greek and Cyrillic ones
+			$locale = setlocale(LC_CTYPE, 0);
+			foreach (['C.UTF-8', 'C'] as $try) {
+				setlocale(LC_CTYPE, $try);
+				$plain = (string)@iconv('UTF-8', 'ASCII//TRANSLIT', $letter);
+				if ($plain !== '' && $plain !== '?') {
+					break;
+				}
+			}
+			setlocale(LC_CTYPE, $locale);
+		}
+		return preg_match('/^[\x20-\x7E]+$/', $plain) ? $plain : '?';
+	}, mb_scrub($text, 'UTF-8'));
+}
+
 function sansAccent($subject): array|string
 {
 	$subject = strip_tags(html_entity_decode($subject));

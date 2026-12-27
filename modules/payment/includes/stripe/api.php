@@ -100,13 +100,13 @@ class StripeAPI extends API
 						$amount = $session->amount_total / 100;
 						$payment_id = PaymentID::STRIPE;
 						if ($order->update_payment((int)$order_id, $payment_date, $amount, $payment_id))
-							Logger::info("stripe.api.create_item", "record payment status recorded");
+							Logger::info("stripe.api.create_item", ['message' => "record payment status recorded", 'order_id' => $order_id, 'amount' => $amount]);
 					}
 				}
 			}
 			return new WP_REST_Response(null, WP_Http::NO_CONTENT);
 		} catch (UnexpectedValueException|SignatureVerificationException|Exception $e) {
-			Logger::warning("stripe.api.create_item", $e->getMessage());
+			Logger::warning("stripe.api.create_item", Logger::reason($e));
 			if ($e->getMessage() == "The resource you requested could not be found.")
 				return new WP_REST_Response(null, WP_Http::NO_CONTENT);
 			return new WP_Error(

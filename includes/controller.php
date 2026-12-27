@@ -14,10 +14,12 @@ class controller
 		$post = array_merge($_GET, $_POST);
 
 		if (!empty($post) && array_key_exists('pkmgmt_action', $post) && (!str_starts_with($_SERVER['REQUEST_URI'], '/wp-json/pkmgmt')) ) {
-			Logger::info("controller.init", $post);
+			Logger::info("controller.init", ['action' => $post['pkmgmt_action'], 'site_id' => $post['site_id'] ?? null]);
 			switch ($post['pkmgmt_action']) {
 				case 'booking':
-					$this->booking_record();
+					// Only as a form that was sent: an address can't book
+					if (isset($_POST['pkmgmt_action']))
+						$this->booking_record();
 					break;
 				case 'home-form':
 					$this->home_form_redirect();
@@ -35,7 +37,6 @@ class controller
 		}
 		$booking = new Booking($pm);
 		$booking->record();
-		exit(0);
 	}
 	private function home_form_redirect(): void
 	{

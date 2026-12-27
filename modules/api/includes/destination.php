@@ -47,6 +47,7 @@ class Destination extends API
 			if (!$conn)
 				return new WP_Error("database_connection_failed", __("Database connection failed.", 'parking-management'));
 			$data = array();
+			$term = "%" . latin1Text($request['term']) . "%";
 			// get_results(..., ARRAY_A) always returns an array - an empty one both on a
 			// real query failure AND on a legitimate "no destination matches this term"
 			// result. Checking `!$results` conflated the two, turning a simple no-match
@@ -54,7 +55,7 @@ class Destination extends API
 			$results = $conn->get_results(
 				$conn->prepare(
 					"SELECT `id_destination`, `iata`, `titre`, `pays` FROM `tbl_destination` WHERE `iata` LiKE %s OR `oaci` LiKE %s OR `titre` LiKE %s ORDER BY `pays` , `titre` ",
-					["%" . $request['term'] . "%", "%" . $request['term'] . "%", "%" . $request['term'] . "%"]
+					[$term, $term, $term]
 				), ARRAY_A);
 			if (!empty($conn->last_error)) {
 				return new WP_Error("database_error", __("Database error.", 'parking-management'));
@@ -68,7 +69,7 @@ class Destination extends API
 			}
 			return rest_ensure_response($data);
 		} catch (Exception $e) {
-			Logger::error("destination.get_item", ['request' => $request, 'error' => $e->getMessage()]);
+			Logger::error("destination.get_item", ['error' => Logger::reason($e)]);
 			return new WP_Error('error', $e->getMessage());
 		}
 	}

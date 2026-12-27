@@ -255,6 +255,8 @@ class Admin
 		}
 
 
+		$args['supabase'] = self::keep_website_key((array)$args['supabase'], (array)$pm->prop('supabase'));
+
 		if (null !== $args['title']) {
 			$pm->set_title($args['title']);
 		}
@@ -274,6 +276,16 @@ class Admin
 		$pm->set_properties($properties);
 		$pm->save();
 		return $pm;
+	}
+
+	/** The page never shows the website key: an empty field keeps the one in use. */
+	public static function keep_website_key(array $posted, array $current): array
+	{
+		$typed = trim((string)($posted['website_key'] ?? ''));
+		$removed = ($posted['website_key_remove'] ?? '0') == '1';
+		unset($posted['website_key_remove']);
+		$posted['website_key'] = $typed !== '' ? $typed : ($removed ? '' : (string)($current['website_key'] ?? ''));
+		return $posted;
 	}
 
 	private function load_default(): void

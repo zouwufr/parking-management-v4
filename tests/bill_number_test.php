@@ -124,6 +124,7 @@ namespace {
 	function __(string $text, string $domain = ''): string { return $text; }
 	function current_time(string $format): string { return date($format); }
 	function sansAccent(string $text): string { return $text; }
+	function latin1Text(mixed $text): mixed { return $text; }
 	function getParkingManagementInstance(): object { return new ParkingManagement\ParkingManagement(); }
 
 	foreach (glob(__DIR__ . '/../modules/booking/types/*.php') as $file) {

@@ -191,6 +191,7 @@ namespace {
 	function wp_json_encode(mixed $data, int $flags = 0): string { return json_encode($data, $flags); }
 	function sanitize_text_field(string $text): string { return trim($text); }
 	function sansAccent(string $text): string { return $text; }
+	function latin1Text(mixed $text): mixed { return $text; }
 	function home_url(): string { return $GLOBALS['home']; }
 	function wp_salt(): string { return 'the key of this site'; }
 	function wp_parse_url(string $url, int $part): mixed { return parse_url($url, $part); }

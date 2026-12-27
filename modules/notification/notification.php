@@ -37,7 +37,7 @@ class Notification implements IShortcode
 				default => ''
 			};
 		} catch (Exception $e) {
-			Logger::error("notification.shortcode", $e->getMessage());
+			Logger::error("notification.shortcode", ['order_id' => $order_id, 'error' => Logger::reason($e)]);
 			return '';
 		}
 	}
@@ -102,7 +102,7 @@ class Notification implements IShortcode
 			$this->mail($site, $data, esc_html__('Summary of your order', 'parking-management'), $site['mail_templates']['confirmation']['value']);
 			$this->sms($site, $data, $site['sms_template']);
 		} catch (Exception $e) {
-			Logger::error("notification.confirmation", $e->getMessage());
+			Logger::error("notification.confirmation", ['order_id' => $data['order_id'], 'error' => Logger::reason($e)]);
 		}
 	}
 
@@ -159,7 +159,7 @@ class Notification implements IShortcode
 	private function mail(array $site, array $data, string $subject, $template): void
 	{
 		if (empty($template)) {
-			Logger::warning("notification.mail", "mail do not sent to {$data['member_email']} : missing template");
+			Logger::warning("notification.mail", "mail not sent for order {$data['order_id']}: missing template");
 			return;
 		}
 		$message = replacePlaceholders($template, $data);
@@ -169,9 +169,9 @@ class Notification implements IShortcode
 			$subject,
 			nl2br($message)
 		))
-			Logger::info("notification.mail", "mail sent to {$data['member_email']}");
+			Logger::info("notification.mail", "mail sent for order {$data['order_id']}");
 		else
-			Logger::warning("notification.mail", "mail do not sent to {$data['member_email']}");
+			Logger::warning("notification.mail", "mail not sent for order {$data['order_id']}");
 	}
 
 	private function sms(array $site, array $data, $template): void
@@ -181,9 +181,9 @@ class Notification implements IShortcode
 		}
 		$message = replacePlaceholders($template, $data);
 		if (SMS::send($site['notification']['sms'] ?? [], $data['order_telephone'], $message))
-			Logger::info("notification.sms", "message sent to {$data['order_telephone']}");
+			Logger::info("notification.sms", "message sent for order {$data['order_id']}");
 		else
-			Logger::warning("notification.sms", "message do not sent to {$data['order_telephone']}");
+			Logger::warning("notification.sms", "message not sent for order {$data['order_id']}");
 	}
 
 	/**

@@ -22,7 +22,7 @@ class Template
 			'logs' => [
 				'database' => '0',
 				'file' => '1',
-				'retention' => '30',
+				'keep_days' => '',
 			]
 		);
 	}
@@ -47,6 +47,7 @@ class Template
 		return array(
 			'url' => "",
 			'key' => "",
+			'website_key' => "",
 		);
 	}
 

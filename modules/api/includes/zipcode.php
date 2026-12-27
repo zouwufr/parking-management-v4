@@ -51,7 +51,7 @@ class Zipcode extends API
 			if ($results = $conn->get_results(
 				$conn->prepare(
 					"SELECT `id_code_postal`, `pays_id`, `code_postal`, `ville` FROM `tbl_code_postal` WHERE `code_postal` LIKE %s ORDER BY `pays_id` , `code_postal` ",
-					[addslashes($request['term']) . "%"]
+					[addslashes(latin1Text($request['term'])) . "%"]
 				), ARRAY_A)) {
 				foreach ($results as $row) {
 					$data[] = array(
@@ -67,7 +67,7 @@ class Zipcode extends API
 			}
 			return rest_ensure_response($data);
 		} catch (Exception $e) {
-			Logger::error("zipcode.get_item", ['request' => $request, 'error' => $e->getMessage()]);
+			Logger::error("zipcode.get_item", ['error' => Logger::reason($e)]);
 			return new WP_Error('error', $e->getMessage());
 		}
 	}
