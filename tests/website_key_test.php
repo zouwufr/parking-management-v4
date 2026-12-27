@@ -84,6 +84,7 @@ namespace {
 		'without a key' => ['key' => ''],
 		'settings from before the key' => ['key' => null],
 		'without a key, valet' => ['key' => '', 'parking_type' => '2'],
+		'without a key, old way closed' => ['key' => '', 'answers' => ['rpc/create_booking' => [401, '{"code":"42501","details":null,"hint":null,"message":"This number needs a key"}']]],
 		'with a key' => [],
 		'with a key, valet' => ['parking_type' => '2'],
 		'key refused' => ['answers' => ['rpc/create_website_booking' => [200, '{"result":"refused","code":"invalid_key"}']]],
@@ -153,6 +154,11 @@ namespace {
 	$events = $run('without a key, valet');
 	$check('without a key, valet', [$steps($events), $sorted($sent($events, 'rpc/create_booking')['payload'])],
 		[['rpc/get_or_create_customer', 'slot_types', 'site_options', 'rpc/create_booking', 'redirect'], $sorted($order + $valet + ['customer_id' => 'customer-1'])]);
+
+	$events = $run('without a key, old way closed');
+	$errors = array_column(array_filter($events, fn($e) => $e[0] === 'error'), 1);
+	$check('without a key, old way closed: the customer goes on', $steps($events), ['rpc/get_or_create_customer', 'slot_types', 'rpc/create_booking', 'error', 'redirect']);
+	$check('without a key, old way closed: one short log line with the refusal', [count($errors), str_contains($errors[0], '42501'), strlen($errors[0]) < 200, str_contains($errors[0], 'client@example.com')], [1, true, true, false]);
 
 	// --- With a key: one call, after the redirection
 	$with_key = fn(array $more = []): array => $sorted($order + $more + ['parkineo_order_id' => 12, 'customer' => $customer]);
