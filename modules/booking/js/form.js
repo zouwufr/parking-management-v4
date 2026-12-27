@@ -61,7 +61,7 @@ document.addEventListener('DOMContentLoaded', function () {
 			}
 		});
 	}
-	getPrice();
+
 	function switchSubmitBtn() {
 		// #cgv_reservation is always rendered (see refreshTermsAndConditions()) - only
 		// gate on it when the current site actually requires it (the 'required' class,
@@ -415,6 +415,8 @@ document.addEventListener('DOMContentLoaded', function () {
 	// relying on that element existing.
 	applySite(currentSiteId());
 	loadSiteDependentDates();
+	// Dates can come with the address. Asked now that the options this site doesn't sell are unticked.
+	getPrice();
 
 	// Switching vehicle type can only ever narrow/widen the valet option; re-check
 	// parking_type alignment whenever it changes. The passengers depend on both, and the

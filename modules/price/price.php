@@ -250,7 +250,7 @@ class Price implements IShortcode, IParkingmanagement
 
 			$cancellation_insurance = $this->getData($data, 'cancellation_insurance');
 			if (!empty($cancellation_insurance) && ($cancellation_insurance == '1')) {
-				$insurance_price = (int)$form['options']['cancellation_insurance']['price'];
+				$insurance_price = $this->get_extra_price($form['options']['cancellation_insurance'] ?? []);
 				$price['total'] += $insurance_price;
 				$price['options'] = OptionLines::add($price['options'], 'cancellation_insurance', $insurance_price);
 				Logger::info("price.getPrice.insurance", ['price' => $insurance_price]);
@@ -258,7 +258,7 @@ class Price implements IShortcode, IParkingmanagement
 
 			$keep_keys = $this->getData($data, 'keep_keys');
 			if (!empty($keep_keys) && ($keep_keys == '1')) {
-				$keep_keys = (int)$form['options']['keep_keys']['price'];
+				$keep_keys = $this->get_extra_price($form['options']['keep_keys'] ?? []);
 				$price['total'] += $keep_keys;
 				$price['options'] = OptionLines::add($price['options'], 'keep_keys', $keep_keys);
 				Logger::info("price.getPrice.keep_keys", ['price' => $keep_keys]);
@@ -266,7 +266,7 @@ class Price implements IShortcode, IParkingmanagement
 
 			$ev_charging = $this->getData($data, 'ev_charging');
 			if (!empty($ev_charging) && ($ev_charging == '1')) {
-				$ev_charging = (int)$form['options']['ev_charging']['price'];
+				$ev_charging = $this->get_extra_price($form['options']['ev_charging'] ?? []);
 				$price['total'] += $ev_charging;
 				$price['options'] = OptionLines::add($price['options'], 'ev_charging', $ev_charging);
 				Logger::info("price.getPrice.ev_charging", ['price' => $ev_charging]);
@@ -437,10 +437,11 @@ class Price implements IShortcode, IParkingmanagement
 		return 0;
 	}
 
+	/** Nothing for a fee or an option that is switched off for the site. */
 	private function get_extra_price($option): int
 	{
-		if ($option['enabled'] === '1') {
-			return $option['price'];
+		if (($option['enabled'] ?? '0') === '1') {
+			return (int)$option['price'];
 		}
 		return 0;
 	}

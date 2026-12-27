@@ -64,6 +64,7 @@ namespace Booking {
 
 namespace {
 	const DS = '/', ARRAY_A = 'ARRAY_A', HOUR_IN_SECONDS = 3600, PKMGMT_PLUGIN_MODULES_DIR = __DIR__ . '/../modules';
+	set_error_handler(fn(int $level, string $message) => throw new ErrorException($message));
 	class WP_REST_Request {}
 	function add_action(string $hook, callable $callback): void {}
 	function get_transient(string $key): string { return 'slot-1'; }
@@ -215,13 +216,24 @@ namespace {
 	});
 	$check('a season that costs less', $short(OptionLines::of($price('supabase'))), []);
 
-	// --- An option without a price, or switched off, costs and lists nothing
+	// --- An option that is switched off, without a price or unknown costs and lists nothing, even when it is sent
 	$supabase = $answer;
-	$options['keep_keys'] = ['enabled' => '0', 'price' => 0];
-	$options['holiday'] = ['enabled' => '0', 'price' => 9];
+	$all = $options;
+	foreach (['parkineo' => 45, 'supabase' => 50] as $source => $parking) {
+		foreach (array_keys($ticked) as $off) {
+			foreach (['switched off' => ['enabled' => '0', 'checked' => '1'] + $all[$off], 'without a price' => ['price' => ''] + $all[$off], 'unknown' => null] as $label => $option) {
+				$options = array_filter([$off => $option] + $all);
+				$got = $price($source, [$off => '1']);
+				$check("$source, $off $label: the parking price", [(float)$got['total'], OptionLines::of($got), Logger::$errors], [(float)$parking, [], []]);
+				$got = $price($source, array_fill_keys(array_keys($ticked), '1'));
+				$check("$source, $off $label: the two others stay", [(float)$got['total'], array_column(OptionLines::of($got), 'code')], [(float)$parking + 47 - $ticked[$off], array_values(array_diff(array_keys($ticked), [$off]))]);
+			}
+		}
+	}
+	$options = ['holiday' => ['enabled' => '0', 'price' => 9]] + $all;
 	$holidays = ['2027-01-12'];
-	$got = $price('parkineo', ['keep_keys' => '1']);
-	$check('no price, or switched off', [$got['total'], OptionLines::of($got)], [45, []]);
+	$got = $price('parkineo');
+	$check('fee switched off', [$got['total'], OptionLines::of($got)], [45, []]);
 
 	echo $failures === 0 ? "All tests passed ($checks checks)\n" : "$failures of $checks failed\n";
 	exit($failures === 0 ? 0 : 1);
