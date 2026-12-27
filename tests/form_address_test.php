@@ -60,6 +60,7 @@ namespace {
 	function pkmgmt_plugin_url(): string { return ''; }
 	function inline_svg(): string { return ''; }
 	function home_url(): string { return 'https://www.example.com'; }
+	function nocache_headers(): void {}
 	function wp_get_referer(): string { return home_url() . '/book/'; }
 	function wp_redirect(string $url): void { throw new Redirect($url); }
 	function sansAccent(string $text): string { return $text; }
@@ -89,14 +90,16 @@ namespace {
 		}
 	};
 	/** A request as WordPress gives it to the plugin, whose controller answers first. Gives the address it redirects to, or null. */
-	$request = function (array $get, array $post = []): ?string {
-		[$_GET, $_POST, $_SERVER['REQUEST_URI']] = [slashed($get), slashed($post), '/book/'];
+	$request = function (array $get, array $post = [], string $path = '/book/'): ?string {
+		[$_GET, $_POST, $_SERVER['REQUEST_URI']] = [slashed($get), slashed($post), $path . ($get ? '?' . http_build_query($get) : '')];
 		$_REQUEST = array_merge($_GET, $_POST);
 		foreach ((new ReflectionClass(ParkingManagement\Booking::class))->getProperties(ReflectionProperty::IS_STATIC) as $property) {
 			$property->setValue(null, null);
 		}
 		try {
-			(new ParkingManagement\controller())->init();
+			$controller = new ParkingManagement\controller();
+			$controller->init();
+			$controller->clean_address();
 		} catch (Redirect $redirect) {
 			return $redirect->getMessage();
 		}
@@ -179,9 +182,23 @@ namespace {
 	[, $fields, $alert] = $page('form');
 	$check('next visitor: nothing is left', [$fields['nom'], $fields['email'], $fields['depart'], $alert], ['', '', '', null]);
 
-	// --- A booking is a form that is sent, never an address
+	// --- A booking is a form that is sent, never an address: an old one that holds more than a stay is replaced
 	$written = [];
-	$check('booking in an address: nothing done', [$request($booking), $written], [null, []]);
+	$clean = '/book/?' . http_build_query($stay);
+	$old = array_diff_key($booking, ['pkmgmt_action' => 1]) + ['total_amount' => '1', 'message' => ['error' => 'x']]; // as 5.7 made them
+	$check('old address: only the stay is left', [$request($old), $request($booking), $written], [$clean, $clean, []]);
+	parse_str(substr($clean, 7), $left);
+	$check('.. which stays, the form filled in', [$request($left), array_intersect_key($page('form')[1], $stay)], [null, array_replace(array_intersect_key($fields, $stay), $stay)]);
+	foreach (array_diff_key($personal, array_flip(['pays', 'modele', 'marque', 'destination', 'destination_id'])) as $name => $value) {
+		$check(".. $name alone", $request([$name => $value] + $stay), $clean);
+	}
+	$check('.. without a stay that can be read', $request(['site_id' => 'nowhere', 'depart' => $code, 'email' => $personal['email']]), '/book/');
+	foreach (['//other.example/book/', '/\\other.example/book/', '///other.example/book/'] as $path) {
+		$check(".. on this website only: $path", $request($old, [], $path), '/other.example/book/?' . http_build_query($stay));
+	}
+	$check('.. a form sent from it keeps its content', $request($old, ['other' => '1']), null);
+	$check('address of something else: left as it is', [$request(['email' => 'x@example.invalid', 'nom' => 'x']), $request(['pkmgmt_action' => 'booking'])], [null, null]);
+	$check('address that follows a booking or a payment: left as it is', $request(['order_id' => '12', 'pkmgmt_code' => 'abc', 'from' => 'provider', 'session_id' => 'cs_1']), null);
 
 	// --- What the price needs is one list, the same everywhere, without any detail of the customer
 	$source = fn(string $file): string => file_get_contents(PKMGMT_PLUGIN_MODULES_DIR . "/$file");
@@ -211,7 +228,9 @@ namespace {
 	}
 	sort($redirects);
 	$check('redirections of the plugin', $redirects, [
+		'includes/controller.php: http_build_query(\\Booking\\Form::address());', // the stay only, above
 		'includes/controller.php: wp_redirect($url);', // home page form, above
+		'includes/controller.php: wp_redirect(\'/\' . ltrim(strtok($_SERVER[\'REQUEST_URI\'], \'?\'), \'/\\\\\') . ($stay === \'\' ? \'\' : "?$stay"));',
 		'modules/booking/booking.php: wp_redirect($paid_page ?: $this->confirmationPage($order_id, $site));',
 		'modules/booking/booking.php: wp_redirect($this->confirmationPage($order_id, $site));',
 		'modules/booking/includes/supabase_client.php: http_build_query($query);', // asks Supabase for a car park or an option
