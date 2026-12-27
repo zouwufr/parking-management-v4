@@ -63,12 +63,12 @@ class Vehicle
 			, 1 => array('encours' => '00:00', 'fait' => '00:00')
 			))
 		);
-		Logger::info("vehicule.create", ['params' => $params]);
+		Logger::info("vehicule.create", ['order_id' => $order_id, 'type_id' => $params['type_id'], 'parking_type' => $params['parking_type'], 'tarif' => $params['tarif']]);
 		if (!$this->conn->insert(
 			'tbl_vehicule',
 			$params
 		)) {
-			Logger::error("vehicule.create", ['error' => $this->conn->last_error]);
+			Logger::error("vehicule.create", ['order_id' => $order_id, 'error' => Logger::reason($this->conn)]);
 			throw new Exception(esc_html__("vehicle creation failed", 'parking-management'));
 		}
 		return $this->conn->insert_id;
@@ -96,7 +96,7 @@ class Vehicle
 			ARRAY_A
 		);
 		if (!$row) {
-			Logger::error("vehicle.read", ['error' => $this->conn->last_error]);
+			Logger::error("vehicle.read", ['order_id' => $order_id, 'error' => Logger::reason($this->conn)]);
 			return [];
 		}
 		return $row;

@@ -466,7 +466,13 @@ class Pages
 	{
 		echo '<p class="description">' . esc_html__('Company address/RCS/email live on each site now (a site can be a different legal company) - see the Info tab on each site below.', 'parking-management') . '</p>';
 		echo '<div class="' . $box['id'] . '-fields">';
-		echo self::_field_checkbox('info-logs', 'info_field', 'pkmgmt-info[logs]', 'Logs', $info['logs']);
+		echo self::_field_checkbox('info-logs', 'info_field', 'pkmgmt-info[logs]', 'Logs', array_intersect_key($info['logs'], ['database' => '', 'file' => '']));
+		echo Html::_div(['class' => 'info_field'],
+			Html::_label('info-logs-keep-days', esc_html__('Delete the logs after (days)', 'parking-management')),
+			'<br/>',
+			Html::_index('number', 'info-logs-keep-days', 'pkmgmt-info[logs][keep_days]', ['min' => '1', 'value' => esc_attr($info['logs']['keep_days'] ?? '')]),
+			'<p class="description">' . esc_html__('Empty: no log is ever deleted.', 'parking-management') . '</p>'
+		);
 		echo '</div>';
 	}
 

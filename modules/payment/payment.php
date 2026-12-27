@@ -123,7 +123,7 @@ class Payment implements IShortcode, IParkingManagement
 			$row = $order->read($this->order_id);
 			$site = Site::findByLegacySiteId($row['parking_id']);
 		} catch (Exception $e) {
-			Logger::error('payment.resolveSiteFromOrder', $e->getMessage());
+			Logger::error('payment.resolveSiteFromOrder', ['order_id' => $this->order_id, 'error' => Logger::reason($e)]);
 		}
 		$this->setSite($site ?? Site::defaultSite() ?? []);
 		return $row;

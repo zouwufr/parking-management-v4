@@ -50,7 +50,7 @@ class MyPos implements IPayment
 	{
 		$data = array();
 		try {
-			Logger::debug('mypos.redirect', ['config' => $this->config]);
+			Logger::debug('mypos.redirect', ['order_id' => $this->order_id, 'test' => $this->config['active-test']]);
 			$test_enabled = $this->config['active-test'] === '1';
 
 			$data['post'] = $_POST;
@@ -104,7 +104,7 @@ class MyPos implements IPayment
 			$purchase->process();
 			exit(0);
 		} catch (Exception $e) {
-			Logger::error("payplug.initPayment", ['data' => $data, 'message' => $e->getMessage(), 'exception' => $e]);
+			Logger::error("mypos.redirect", ['order_id' => $this->order_id, 'error' => Logger::reason($e)]);
 		}
 	}
 
@@ -117,7 +117,7 @@ class MyPos implements IPayment
 			$this->amount = $data['order']['total'];
 
 		} catch (Exception $e) {
-			Logger::error("mypos.initPayment", ['data' => $data, 'payload' => $payload ?? 'n/c', 'exception' => $e->getMessage()]);
+			Logger::error("mypos.initPayment", ['order_id' => $this->order_id, 'error' => Logger::reason($e)]);
 		}
 	}
 }

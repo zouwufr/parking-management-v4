@@ -51,14 +51,7 @@ class MyPosAPI extends API
 		if (is_string($request->get_body())) {
 			parse_str($request->get_body(), $_POST);
 		}
-		Logger::debug("mypos.api.create_item", ['request' =>
-			[
-				'body' => $request->get_body(),
-				'params' => $request->get_params(),
-				'method' => $request->get_method(),
-				'POST' => $_POST,
-			]
-		]);
+		Logger::debug("mypos.api.create_item", ['method' => $_POST['IPCmethod'] ?? null, 'order_id' => $_POST['OrderID'] ?? null]);
 		$site_id = $request->get_param('site_id');
 		$site = $site_id !== null ? Site::find($site_id) : null;
 		if ($site === null) {
@@ -87,7 +80,7 @@ class MyPosAPI extends API
 
 			$response = Response::getInstance($cnf, $_POST, Defines::COMMUNICATION_FORMAT_POST);
 			$data = $response->getData();
-			Logger::debug("mypos.api.create", ['data'=> $data]);
+			Logger::debug("mypos.api.create", ['method' => $data['IPCmethod'] ?? null, 'order_id' => $data['OrderID'] ?? null, 'amount' => $data['Amount'] ?? null]);
 			if ($data['IPCmethod'] === 'IPCPurchaseNotify') {
 				$order_id = $data['OrderID'];
 				if (!is_numeric($data['OrderID']) && $test_enabled) {
@@ -102,12 +95,12 @@ class MyPosAPI extends API
 				$payment_id = PaymentID::MYPOS;
 				$order = new Order();
 				$order->update_payment((int)$order_id, $payment_date, $amount, $payment_id);
-				Logger::info("mypos.api.create", "record payment status recorded");
+				Logger::info("mypos.api.create", ['message' => "record payment status recorded", 'order_id' => $order_id, 'amount' => $amount]);
 				echo "OK";
 				exit(0);
 			}
 		} catch (IPC_Exception|Exception $e) {
-			Logger::error("mypos.api.create", $e->getMessage());
+			Logger::error("mypos.api.create", ['order_id' => $_POST['OrderID'] ?? null, 'error' => Logger::reason($e)]);
 			return new WP_Error(
 				'mypos-notification-error',
 				$e->getMessage(),

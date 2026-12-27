@@ -50,7 +50,7 @@ class Price implements IShortcode, IParkingmanagement
 				$page->table(),
 			);
 		} catch (Exception $e) {
-			Logger::error("price.shortcode", $e->getMessage());
+			Logger::error("price.shortcode", Logger::reason($e));
 			return '';
 		}
 	}
@@ -198,9 +198,7 @@ class Price implements IShortcode, IParkingmanagement
 					Logger::info("price.getPrice.holiday", ['end_date' => $end]);
 				}
 			} catch (Exception $e) {
-				Logger::error("price.getPrice.holiday", [
-					'error' => $e->getMessage()
-				]);
+				Logger::error("price.getPrice.holiday", ['error' => Logger::reason($e)]);
 				// Continue without holiday pricing if check fails
 			}
 
@@ -269,11 +267,7 @@ class Price implements IShortcode, IParkingmanagement
 			return $price;
 
 		} catch (Exception $e) {
-			Logger::error("price.getPrice.error", [
-				'error' => $e->getMessage(),
-				'trace' => $e->getTraceAsString(),
-				'request_data' => $data instanceof WP_REST_Request ? $data->get_params() : $data
-			]);
+			Logger::error("price.getPrice.error", ['error' => Logger::reason($e)]);
 			return [];
 		}
 	}

@@ -138,7 +138,7 @@ class SupabaseSync
 		$departure_at = \DateTime::createFromFormat('Y-m-d H:i:s', trim(($order['depart'] ?? '') . ' ' . ($order['depart_heure'] ?? '00:00:00')), $tz);
 		$return_at = \DateTime::createFromFormat('Y-m-d H:i:s', trim(($order['arrivee'] ?? '') . ' ' . ($order['arrivee_heure'] ?? '00:00:00')), $tz);
 		if (!$departure_at || !$return_at) {
-			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'could not parse departure/return dates', 'order' => $order]);
+			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'could not parse departure/return dates']);
 			return;
 		}
 
@@ -198,7 +198,7 @@ class SupabaseSync
 		}
 
 		if (!is_string($booking_id) || $booking_id === '') {
-			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'create_booking returned no id', 'response' => $booking_id]);
+			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'create_booking returned no id']);
 			return;
 		}
 
@@ -210,7 +210,7 @@ class SupabaseSync
 		$answer = $client->rpc('get_or_create_customer', array_combine(
 			array_map(static fn(string $field): string => "p_$field", array_keys($customer)), $customer));
 		if (empty($answer['id'])) {
-			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'get_or_create_customer returned no id', 'response' => $answer]);
+			Logger::error('supabase_sync.push', ['order_id' => $order_id, 'message' => 'get_or_create_customer returned no id']);
 			return null;
 		}
 		return (string)$answer['id'];
@@ -238,7 +238,7 @@ class SupabaseSync
 			return true;
 		}
 		$code = (string)($answer['code'] ?? '');
-		Logger::error('supabase_sync.push', $log + ['message' => 'refused with the website key', 'code' => $code, 'detail' => $answer['detail'] ?? '']);
+		Logger::error('supabase_sync.push', $log + ['message' => 'refused with the website key', 'code' => $code]);
 		return !in_array($code, ['invalid_key', 'site_not_allowed', 'keys_not_available'], true);
 	}
 

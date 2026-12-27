@@ -150,7 +150,7 @@ class Booking implements IShortcode, IParkingManagement
 			exit(0);
 
 		} catch (Exception $e) {
-			Logger::error("booking.record", $e->getMessage());
+			Logger::error("booking.record", Logger::reason($e));
 			// $current_shortcode_page is only ever assigned while the [parking-management]
 			// shortcode itself renders (includes/shortcode.php) - this code runs on the
 			// `init` hook instead, which always fires *before* that happens on this same

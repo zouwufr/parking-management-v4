@@ -40,6 +40,8 @@ class database {
 
 			$dsn = new wpdb($database['user'], $database['password'], $database['name'], "{$database['host']}:{$database['port']}" );
 			$dsn->hide_errors();
+			// WordPress would write the whole refused query to the server's log
+			$dsn->suppress_errors();
 
 		return $dsn;
 	}

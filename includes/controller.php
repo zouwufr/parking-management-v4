@@ -14,7 +14,7 @@ class controller
 		$post = array_merge($_GET, $_POST);
 
 		if (!empty($post) && array_key_exists('pkmgmt_action', $post) && (!str_starts_with($_SERVER['REQUEST_URI'], '/wp-json/pkmgmt')) ) {
-			Logger::info("controller.init", $post);
+			Logger::info("controller.init", ['action' => $post['pkmgmt_action'], 'site_id' => $post['site_id'] ?? null]);
 			switch ($post['pkmgmt_action']) {
 				case 'booking':
 					$this->booking_record();

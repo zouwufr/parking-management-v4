@@ -66,7 +66,7 @@ class Vehicle extends API
 			}
 			return rest_ensure_response($data);
 		} catch (Exception $e) {
-			Logger::error("vehicle.get_item", ['request'=>$request,'error'=>$e->getMessage()]);
+			Logger::error("vehicle.get_item", ['error' => Logger::reason($e)]);
 			return new WP_Error('error', $e->getMessage());
 		}
 	}

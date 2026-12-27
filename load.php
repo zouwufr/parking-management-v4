@@ -739,7 +739,7 @@ function pkmgmt_migrate_to_5_0_0(): void
 		$props['sites'] = array_combine(range(1, count($sites)), $sites);
 		$props['database'] = $database;
 		$props['info'] = [
-			'logs' => $legacy_info['logs'] ?? ['database' => '0', 'file' => '1', 'retention' => '30'],
+			'logs' => $legacy_info['logs'] ?? ['database' => '0', 'file' => '1'],
 		];
 
 		$pm->set_properties($props);

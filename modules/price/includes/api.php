@@ -73,12 +73,7 @@ class PriceAPI extends API
 	 */
 	public function get_item($request): WP_Error|WP_REST_Response
 	{
-		Logger::info("price.api.get_item", ['request' =>
-			[
-				'params' => $request->get_params(),
-				'method' => $request->get_method(),
-			]
-		]);
+		Logger::info("price.api.get_item", array_intersect_key($request->get_params(), array_flip(['site_id', 'type_id', 'parking_type', 'depart', 'retour', 'nb_pax'])));
 		try {
 			$pm = getParkingManagementInstance();
 			$price = new Price($pm);
