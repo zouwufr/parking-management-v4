@@ -79,6 +79,7 @@ namespace {
 	function add_action(string $hook, callable $callback): void {}
 	function esc_html__(string $text, string $domain = ''): string { return $text; }
 	function esc_attr(mixed $text): string { return (string)$text; }
+	function wp_unslash(mixed $value): mixed { return $value; }
 	function esc_html(mixed $text): string { return (string)$text; }
 	function __(string $text, string $domain = ''): string { return $text; }
 	function remove_accents(mixed $text): string { return (string)$text; }

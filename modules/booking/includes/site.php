@@ -98,7 +98,7 @@ class Site
 	public static function current(): ?array
 	{
 		$id = $_REQUEST['site_id'] ?? null;
-		if (!empty($id)) {
+		if (is_string($id) && $id !== '') {
 			$site = self::find($id);
 			if ($site !== null) {
 				return $site;

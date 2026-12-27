@@ -8,6 +8,16 @@ document.addEventListener('DOMContentLoaded', function () {
 	}
 
 	// Price
+	// What the price needs, by name: Price::FIELDS. Written here too, because a page kept in a
+	// cache can load this file with older settings.
+	const priceFields = ['site_id', 'depart', 'retour', 'type_id', 'parking_type', 'nb_pax', 'keep_keys', 'ev_charging', 'cancellation_insurance'];
+
+	function priceRequest(form) {
+		return $.param($(form).serializeArray().filter(function (field) {
+			return priceFields.includes(field.name);
+		}));
+	}
+
 	function getPrice() {
 		if (
 			$('#depart').val().length === 0
@@ -18,7 +28,7 @@ document.addEventListener('DOMContentLoaded', function () {
 		$.ajax({
 			type: 'GET',
 			url: '/wp-json/pkmgmt/v1/prices',
-			data: $('#reservation').serialize(),
+			data: priceRequest('#reservation'),
 			processData: true,
 			dataType: 'json',
 			error: function (e, f, g) {

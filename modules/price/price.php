@@ -23,6 +23,9 @@ require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "
 
 class Price implements IShortcode, IParkingmanagement
 {
+	/** What getPrice() reads. The forms send these fields only, and take only these from an address. */
+	public const FIELDS = ['site_id', 'depart', 'retour', 'type_id', 'parking_type', 'nb_pax', 'keep_keys', 'ev_charging', 'cancellation_insurance'];
+
 	/** Tariffs the last getPrice() priced with, see usedLegacyGrid(). */
 	private array $usedTariffs = [];
 

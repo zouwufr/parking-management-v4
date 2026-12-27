@@ -5,6 +5,7 @@ namespace Booking;
 use ParkingManagement\Html;
 use ParkingManagement\Logger;
 use ParkingManagement\ParkingManagement;
+use ParkingManagement\Price;
 
 class Form
 {
@@ -17,6 +18,21 @@ class Form
 		$this->pm = $pm;
 		$this->site = Site::current() ?? [];
 		$this->enqueue();
+	}
+
+	/**
+	 * What the fields of a form start with: after a refused booking, all that was sent; from an
+	 * address, the stay only (a quote, a link to a car park).
+	 */
+	public static function submitted(): array
+	{
+		$address = array_filter(
+			array_intersect_key($_GET, array_flip(Price::FIELDS)),
+			static fn(mixed $value, string $name): bool => is_string($value)
+				&& ($name === 'site_id' ? Site::find($value) !== null : preg_match('#^[0-9T :/-]{0,30}$#', $value) === 1),
+			ARRAY_FILTER_USE_BOTH
+		);
+		return wp_unslash(array_merge($address, $_POST));
 	}
 
 	private static function _radio_parking_type_field($div_class, $id, $name, array $elements, $value): string
@@ -213,7 +229,7 @@ class Form
 	/** Identity fields - "Your Details" section. */
 	private function identity_fields(): array
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 
 		return [
 			self::_row_field('name',
@@ -289,7 +305,7 @@ class Form
 	/** Vehicle-type radios - "Vehicle & Parking" section. */
 	private function vehicle_type_field(): string
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		$vehicle_type = $this->get_vehicle_type();
 
 		return self::_row_field('type-id input-group align-items-center',
@@ -319,7 +335,7 @@ class Form
 	 */
 	private function keep_keys_field(): string
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		$form = $this->site['form'] ?? [];
 		$keep_keys = $form['options']['keep_keys'] ?? [];
 		$keep_keys_label = $keep_keys['label'] ?? esc_html__('I will keep my keys for %s €', 'parking-management');
@@ -337,7 +353,7 @@ class Form
 	/** Car model/plate fields - "Vehicle & Parking" section. */
 	private function car_details_fields(): array
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 
 		return [
 			Html::_p([
@@ -374,7 +390,7 @@ class Form
 	/** Car-park (ext/int/valet) radios - "Vehicle & Parking" section. */
 	private function parking_type_field(): string
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		$parking_type = $this->get_parking_type();
 
 		return self::_row_field('parking_type input-group align-items-center',
@@ -435,7 +451,7 @@ class Form
 		if (array_filter(Site::activeOnly(), static fn(array $site): bool => !Site::isValetOnly($site)) === array()) {
 			return '';
 		}
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		return self::_row_field('nb_pax',
 			self::_label('nb_pax', esc_html__('Number of pax', 'parking-management')),
 			Html::_select('nb_pax', 'nb_pax', array(
@@ -510,7 +526,7 @@ class Form
 		if (empty($sites)) {
 			return array();
 		}
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		$value = $post['site_id'] ?? $sites[0]['value'];
 		// A single active site has nothing to actually choose - showing a one-option
 		// picker just adds a control the customer has to look at and skip past.
@@ -538,7 +554,7 @@ class Form
 
 	private function common_trip(): array
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		return [
 			...$this->site_field(),
 			self::_row_field('destination',
@@ -591,7 +607,7 @@ class Form
 									'class' => 'border form-select py-2',
 								),
 								$this->get_terminal(),
-								(array_key_exists('terminal', $post) && $post['terminal']['depart'] ?? '')),
+								$post['terminal']['depart'] ?? ''),
 
 						),
 						Html::_div(
@@ -606,7 +622,7 @@ class Form
 									'class' => 'border form-select py-2',
 								),
 								$this->get_terminal(),
-								(array_key_exists('terminal', $post) && $post['terminal']['arrivee'] ?? '')),
+								$post['terminal']['arrivee'] ?? ''),
 						),
 					),
 					Html::_div(
@@ -672,7 +688,7 @@ class Form
 	{
 		$form = $this->site['form'] ?? [];
 		$required = ($form['terms_and_conditions'] ?? '0') === '1';
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		$warning_msg = "Merci de valider les conditions générales de vente";
 		$msg = <<<EOT
 En cochant cette case (obligatoire), j'accèpte les <a href="/cgv" target="_blank">conditions générales de vente</a>, atteste la validation de commande et mon obligation de paiement, <strong>en vertu de l'article L.121-19-3</strong>
@@ -700,7 +716,7 @@ EOT;
 
 	public function total(): string
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		return Html::_div(
 			array(),
 			Html::_index('hidden', 'total_amount', 'total_amount',
@@ -748,22 +764,22 @@ EOT;
 	 */
 	public function dialog_booking_confirmation(): string
 	{
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		return '<div id="dialog_booking_confirmation" title="' . esc_html__('Confirmation', 'parking-management') . '">
 	<p class="pkmgmt-dialog-intro">' . esc_html__('Please double-check your dates and email before paying.', 'parking-management') . '</p>
 	<form id="confirmation" name="confirmation" method="post" action="">
 		<div class="row g-3">
 			<div class="col-12">
 				<label class="form-label" for="depart2">' . esc_html__('Dropping off at', 'parking-management') . '</label>
-				<input tabindex="19" type="text" id="depart2" name="depart" class="departure regular required border rounded form-control py-2" autocomplete="off" value="' . ($post['depart'] ?? '') . '">
+				<input tabindex="19" type="text" id="depart2" name="depart" class="departure regular required border rounded form-control py-2" autocomplete="off" value="' . esc_attr($post['depart'] ?? '') . '">
 			</div>
 			<div class="col-12">
 				<label class="form-label" for="retour2">' . esc_html__('Landing at the airport', 'parking-management') . '</label>
-				<input tabindex="-1" type="text" id="retour2" name="retour" class="return regular required border rounded form-control py-2" autocomplete="off" value="' . ($post['retour'] ?? '') . '">
+				<input tabindex="-1" type="text" id="retour2" name="retour" class="return regular required border rounded form-control py-2" autocomplete="off" value="' . esc_attr($post['retour'] ?? '') . '">
 			</div>
 			<div class="col-12">
 				<label class="label form-label" for="email2">' . esc_html__('Email', 'parking-management') . '</label>
-				<input tabindex="18" type="email" id="email2" name="email" class="email regular required border rounded py-2 px-3 form-control" value="' . ($post['email'] ?? '') . '">
+				<input tabindex="18" type="email" id="email2" name="email" class="email regular required border rounded py-2 px-3 form-control" value="' . esc_attr($post['email'] ?? '') . '">
 			</div>
 		</div>
 		<div class="pkmgmt-dialog-actions">
@@ -788,7 +804,7 @@ EOT;
 		// reasoning as get_parking_type()/get_vehicle_type() and keep_keys above.
 		$form = $this->site['form'] ?? [];
 
-		$post = array_merge($_GET, $_POST);
+		$post = self::submitted();
 		$contents = [];
 		foreach (self::CHECKBOX_OPTION_KEYS as $key) {
 			$value = $form['options'][$key] ?? [];
