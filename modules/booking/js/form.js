@@ -374,6 +374,8 @@ document.addEventListener('DOMContentLoaded', function () {
 		},
 
 		submitHandler: function (form) {
+			// Again here: the country can have been chosen after the number was typed
+			$('#tel_port').val(iti.getNumber());
 			if (dialogConfirmationEnabled()) {
 				// Don't rely on the main picker's 'select' event (or #email's 'change') having
 				// fired at some earlier point to have kept depart2/retour2/email2 in sync - if
@@ -598,6 +600,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
 	// Phone lib
 	const indicative = external_object.indicative ? external_object.indicative : "fr";
+	const phoneCountries = ["fr", "be", "ch", "de", "nl"];
 	const mobileInput = document.querySelector('#mobile');
 	const iti = window.intlTelInput(mobileInput, {
 		utilsScript: "https://cdn.jsdelivr.net/npm/intl-tel-input@23.1.0/build/js/utils.js",
@@ -606,17 +609,26 @@ document.addEventListener('DOMContentLoaded', function () {
 		autoPlaceholder: "polite",
 		autoHideDialCode: true,
 		nationalMode: true,
-		initialCountry: "auto",
+		initialCountry: "fr",
 		strictMode: true,
-		geoIpLookup: callback => {
-			fetch("https://ipapi.co/json")
-				.then(res => res.json())
-				.then(data => callback(data.country_code))
-				.catch(() => callback("fr"));
-		},
-		onlyCountries: ["fr", "be", "ch", "de", "nl"],
+		onlyCountries: phoneCountries,
 		preferredCountries: [indicative]
 	});
+
+	// France, unless the visitor is in another country of the list. Without an answer, or once the
+	// customer has typed a number or opened the list of countries, nothing changes.
+	let phoneTouched = false;
+	$('#mobile').on('input open:countrydropdown', function () {
+		phoneTouched = true;
+	});
+	fetch("https://ipapi.co/json")
+		.then(res => res.json())
+		.then(data => {
+			const country = data.country_code.toLowerCase();
+			if (phoneCountries.includes(country) && !phoneTouched && !mobileInput.value)
+				iti.setCountry(country);
+		})
+		.catch(() => {});
 
 	$('#mobile').on('change', function () {
 		$('#tel_port').val(iti.getNumber());
