@@ -82,7 +82,7 @@ document.addEventListener('DOMContentLoaded', function () {
 		$('#pkmgmt-section-details, #pkmgmt-cgv, .pkmgmt-terminal-row, [data-option], #submit')
 			.add($('#destination, #modele, #immatriculation').closest('.row'))
 			.toggleClass('pkmgmt-elsewhere', moved);
-		$('#total').toggleClass('pkmgmt-elsewhere', moved && !(total > 0)).toggleClass('pkmgmt-moved', moved);
+		$('#total').toggleClass('pkmgmt-elsewhere', moved && !(total > 0));
 		$('#pkmgmt-parking').remove();
 		if (!parking)
 			return;
