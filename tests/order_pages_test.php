@@ -29,7 +29,7 @@ namespace ParkingManagement {
 	{
 		public const FIELDS = ['site_id', 'depart', 'retour', 'type_id', 'parking_type', 'nb_pax', 'keep_keys', 'ev_charging', 'cancellation_insurance'];
 
-		public function getPrice(array $data): array { return ($GLOBALS['price'] ?? null) ? $GLOBALS['price']($data) : ['total' => 45, 'nb_jour' => 3]; }
+		public function getPrice(array $data): array { return ($GLOBALS['price'] ?? null) ? $GLOBALS['price']($data) : ['total' => 45, 'total_reel' => 45, 'nb_jour' => 3]; }
 		public function usedPassengers(): int { return 1; }
 		public function usedLegacyGrid(): array { return []; }
 	}
@@ -39,7 +39,7 @@ namespace ParkingManagement\database {
 	class database
 	{
 		public static function connect(): object { return $GLOBALS['wpdb']; }
-		public static function hasColumn(): bool { return true; }
+		public static function hasColumn(object $conn, string $table, string $column): bool { return !in_array($column, $GLOBALS['missing'] ?? [], true); }
 		public static function lockName(string $subject): string { return 'pkmgmt_' . sha1($subject); }
 	}
 }
@@ -215,6 +215,10 @@ namespace {
 
 		private function sql(string $sql): string
 		{
+			foreach ($GLOBALS['missing'] ?? [] as $column) {
+				if (str_contains($sql, '`tbl_commande`') && str_contains($sql, "`$column`"))
+					throw new PDOException("Unknown column '$column'");
+			}
 			return $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite' ? str_replace(['INSERT IGNORE', 'LEFT(`facture_id`, 11)'], ['INSERT OR IGNORE', 'SUBSTR(`facture_id`, 1, 11)'], $sql) : $sql;
 		}
 	}
@@ -243,7 +247,7 @@ namespace {
 	function replacementData(string $context, array $data): array { return array_combine(array_map(fn($k) => "{$context}_$k", array_keys($data)), $data); }
 
 	eval('namespace ParkingManagement\API; class API extends \WP_REST_Controller { protected $namespace = "pkmgmt/v1"; }');
-	foreach (['../includes/interfaces', 'booking/booking', 'payment/payment', 'notification/notification'] as $file) {
+	foreach (['../includes/interfaces', 'price/includes/option_lines', 'booking/booking', 'payment/payment', 'notification/notification'] as $file) {
 		require_once PKMGMT_PLUGIN_MODULES_DIR . "/$file.php";
 	}
 	date_default_timezone_set('Europe/Paris');
@@ -256,7 +260,7 @@ namespace {
 		$wpdb->pdo->sqliteCreateFunction('GET_LOCK', function (string $name) { $GLOBALS['locks'][] = $name; return $GLOBALS['lock'] ?? 1; });
 		$wpdb->pdo->sqliteCreateFunction('RELEASE_LOCK', function (string $name) { $GLOBALS['unlocked'][] = $name; return 1; });
 		$wpdb->pdo->sqliteCreateFunction('CONCAT', fn(...$parts): string => implode('', $parts));
-		$order = "resauuid,site_id INTEGER,parking_id,date,membre_id INTEGER,telephone,facturation,depart,depart_heure,arrivee,arrivee_heure,nb_jour,nb_jour_offert,nb_personne,destination_id,terminal,remarque,total REAL,grille_tarifaire,tva,tva_transport,coupon_id,recherche,nb_retard,ip,host,referer,detail_prix,source,
+		$order = "resauuid,site_id INTEGER,parking_id,date,membre_id INTEGER,telephone,facturation,depart,depart_heure,arrivee,arrivee_heure,nb_jour,nb_jour_offert,nb_personne,destination_id,terminal,remarque,total REAL,grille_tarifaire,tva,tva_transport,coupon_id,recherche,nb_retard,ip,host,referer,detail_prix,source,options,assurance_annulation INTEGER DEFAULT 0,
 			facture_id DEFAULT 'NUL000000000',paye REAL DEFAULT 0,date_paiement DEFAULT '1970-01-01 00:00:00',paiement_id INTEGER DEFAULT 0,status INTEGER DEFAULT 0,annulation INTEGER DEFAULT 0";
 		foreach ([
 			"tbl_commande(id_commande INTEGER PRIMARY KEY,$order)",

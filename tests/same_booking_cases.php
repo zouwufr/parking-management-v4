@@ -8,6 +8,7 @@ use Booking\SameBooking;
 use ParkingManagement\Booking;
 use ParkingManagement\Logger;
 use ParkingManagement\Notification;
+use ParkingManagement\OptionLines;
 use ParkingManagement\ParkingManagement;
 use ParkingManagement\PaymentID;
 
@@ -31,7 +32,14 @@ $site = function (string $provider = 'stripe', bool $redirect = true): array {
 };
 $sites = [7 => $site(), 8 => ['airport' => 'roissy'] + $site()];
 $sessions = $sent = [];
-$price = fn(array $data): array => ['total' => 40 + (int)substr($data['retour'], 11, 2), 'nb_jour' => 3];
+$price = function (array $data): array {
+	$price = ['total_reel' => 40 + (int)substr($data['retour'], 11, 2), 'nb_jour' => 3, 'options' => []];
+	foreach (['keep_keys' => 10, 'ev_charging' => 25, 'cancellation_insurance' => 12] as $code => $amount) {
+		if (($data[$code] ?? '') === '1')
+			$price['options'] = OptionLines::add($price['options'], $code, $amount);
+	}
+	return ['total' => $price['total_reel'] + array_sum(array_column($price['options'], 'prix'))] + $price;
+};
 
 const ME = '0123456789abcdef0123456789abcdef', OTHER = 'ffffffffffffffffffffffffffffffff';
 /** Sends the form and gives [where the browser goes, or what the form says; what was sent; new orders]. */
@@ -121,7 +129,7 @@ $check('.. sent again: nothing', $send($b), [$page()->url, [], 0]);
 $check('.. back to the first form: corrected back', [$send($a)[1], $hours($id), $state($id)[4]], [$both, ['08:00', '18:00'], 58]);
 $check('dates moved, still overlapping: same order', [$send(['depart' => $later($a['depart'], 24), 'retour' => $later($a['retour'], 24)] + $a)[2], $order($id)['depart']], [0, substr($later($a['depart'], 24), 0, 10)]);
 $price_before = $price;
-$price = fn(array $data): array => ['total' => 99, 'nb_jour' => 3];
+$price = fn(array $data): array => ['total' => 99, 'total_reel' => 99, 'nb_jour' => 3];
 $c = ['depart' => $later($a['depart'], 24), 'retour' => $later($a['retour'], 24)] + $a;
 $check('same form, new price list: corrected', [$send($c)[1], $state($id)[4], $page()->amount_total], [$both, 99, 9900]);
 $price = fn(): array => [];
@@ -135,6 +143,37 @@ $check('new return day full: refused, nothing changed, page still open', [$send(
 $full = [substr($c['depart'], 0, 10)];
 $check('its own day full since: it has its place', $send(['nb_pax' => '2'] + $c)[2], 0);
 $full = [];
+
+// --- Options: listed with the order, corrected with its total
+/** [codes of the lines, or what the column holds; insurance; total] */
+$lines = function (int $id) use ($order): array {
+	$o = $order($id);
+	return [is_string($o['options']) ? implode(' ', array_column(unserialize($o['options']), 'code')) : $o['options'], (int)$o['assurance_annulation'], (float)$o['total']];
+};
+$a = $form(['keep_keys' => '1']);
+$check('one option: its line', [$send($a)[2], $lines($id = $newest())], [1, ['keep_keys', 0, 68.0]]);
+$check('.. as parkineo writes it', unserialize($order($id)['options']), [['code' => 'keep_keys', 'titre' => 'Clés conservées', 'prix' => 10.0, 'quantite' => 1, 'source' => 'client']]);
+$check('.. sent again: same order, same line', [$send($a), $lines($id)], [[$page()->url, [], 0], ['keep_keys', 0, 68.0]]);
+$check('insurance added: same order, both lines', [$send(['cancellation_insurance' => '1'] + $a)[2], $lines($id)], [0, ['keep_keys cancellation_insurance', 1, 80.0]]);
+$check('keys removed', [$send(['keep_keys' => '', 'cancellation_insurance' => '1'] + $a)[2], $lines($id)], [0, ['cancellation_insurance', 1, 70.0]]);
+$check('nothing ticked any more: an empty list', [$send(['keep_keys' => ''] + $a)[2], $lines($id), $order($id)['options']], [0, ['', 0, 58.0], 'a:0:{}']);
+$right = $price;
+$price = fn(array $data): array => ['total' => $right($data)['total'] + 1] + $right($data);
+Logger::$errors = [];
+$check('lines that do not make the total: the order goes on, its columns are empty', [$send(['cancellation_insurance' => '1'] + $a)[1], $lines($id)], [$both, [null, 0, 81.0]]);
+$check('.. logged', Logger::$errors, ['price.options: the lines do not make the total']);
+$check('.. a new order too', [$send($form(['keep_keys' => '1']))[2], $lines($newest())], [1, [null, 0, 69.0]]);
+$price = $right;
+$check('the right price again: the lines are back', [$send(['cancellation_insurance' => '1'] + $a)[2], $lines($id)], [0, ['keep_keys cancellation_insurance', 1, 80.0]]);
+$set($id, ['options' => serialize([])]);
+$before = $order($id);
+$check('line removed by the staff, form changed: told that nothing changed', [$send($a), $order($id)], [[$handled, [], 0], $before]);
+$missing = ['options'];
+$a = $form(['keep_keys' => '1']);
+$check('database without this column: the order goes on', [$send($a)[2], $lines($id = $newest())], [1, [null, 0, 68.0]]);
+$check('.. and is corrected', [$send(['cancellation_insurance' => '1'] + $a)[2], $lines($id)], [0, [null, 0, 80.0]]);
+$missing = [];
+$check('order made by 5.8.1, form changed after the update: corrected, with its lines', [$send($a)[2], $lines($id)], [0, ['keep_keys', 0, 68.0]]);
 
 // --- The customer corrects the email address or the name
 $a = $form(['nom' => 'Tpyo']);

@@ -18,6 +18,7 @@ use WP_REST_Request;
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "page.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "api.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "tariff_grid.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "option_lines.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "supabase_price.php";
 
 
@@ -190,14 +191,17 @@ class Price implements IShortcode, IParkingmanagement
 
 			// Apply holiday surcharge
 			try {
+				$holiday = $this->get_extra_price($form['options']['holiday']);
 				if ($this->isHoliday($start)) {
 					$price['holiday'] = 1;
-					$price['total'] += $this->get_extra_price($form['options']['holiday']);
+					$price['total'] += $holiday;
+					$price['options'] = OptionLines::add($price['options'], 'holiday', $holiday);
 					Logger::info("price.getPrice.holiday", ['start_date' => $start]);
 				}
 				if ($this->isHoliday($end)) {
 					$price['holiday'] = 1;
-					$price['total'] += $this->get_extra_price($form['options']['holiday']);
+					$price['total'] += $holiday;
+					$price['options'] = OptionLines::add($price['options'], 'holiday', $holiday);
 					Logger::info("price.getPrice.holiday", ['end_date' => $end]);
 				}
 			} catch (Exception $e) {
@@ -208,6 +212,7 @@ class Price implements IShortcode, IParkingmanagement
 			if (HighSeason::is($start, $site) || HighSeason::is($end, $site)) {
 				$price['high_season'] = 1;
 				$price['total'] += $high_season['price'];
+				$price['options'] = OptionLines::add($price['options'], 'high_season', (float)$high_season['price']);
 				Logger::info("price.getPrice.highSeason", [
 					'start_high_season' => HighSeason::is($start),
 					'end_high_season' => HighSeason::is($end)
@@ -216,8 +221,10 @@ class Price implements IShortcode, IParkingmanagement
 
 			$nb_pax = $this->usedPassengers = $parking_type === ParkingType::VALET ? '1' : $this->getData($data, 'nb_pax');
 			if (!empty($nb_pax) && $nb_pax > 4) {
-				$extra = ($nb_pax - 4) * $this->get_extra_price($form['options']['shuttle']);
+				$shuttle = $this->get_extra_price($form['options']['shuttle']);
+				$extra = ($nb_pax - 4) * $shuttle;
 				$price['total'] += $extra;
+				$price['options'] = OptionLines::add($price['options'], 'shuttle', $shuttle, (int)$nb_pax - 4);
 				Logger::info("price.getPrice.passengers", [
 					'passengers' => $nb_pax,
 					'extra_charge' => $extra
@@ -227,6 +234,8 @@ class Price implements IShortcode, IParkingmanagement
 			$night_start = $this->night_extra($start_hour, $form['options']['night_extra_charge']);
 			$night_end = $this->night_extra($end_hour, $form['options']['night_extra_charge']);
 			$price['total'] += $night_start + $night_end;
+			$price['options'] = OptionLines::add($price['options'], 'night_extra_charge', $night_start);
+			$price['options'] = OptionLines::add($price['options'], 'night_extra_charge', $night_end);
 
 			if ($night_start || $night_end) {
 				Logger::info("price.getPrice.nightCharge", [
@@ -243,6 +252,7 @@ class Price implements IShortcode, IParkingmanagement
 			if (!empty($cancellation_insurance) && ($cancellation_insurance == '1')) {
 				$insurance_price = (int)$form['options']['cancellation_insurance']['price'];
 				$price['total'] += $insurance_price;
+				$price['options'] = OptionLines::add($price['options'], 'cancellation_insurance', $insurance_price);
 				Logger::info("price.getPrice.insurance", ['price' => $insurance_price]);
 			}
 
@@ -250,6 +260,7 @@ class Price implements IShortcode, IParkingmanagement
 			if (!empty($keep_keys) && ($keep_keys == '1')) {
 				$keep_keys = (int)$form['options']['keep_keys']['price'];
 				$price['total'] += $keep_keys;
+				$price['options'] = OptionLines::add($price['options'], 'keep_keys', $keep_keys);
 				Logger::info("price.getPrice.keep_keys", ['price' => $keep_keys]);
 			}
 
@@ -257,6 +268,7 @@ class Price implements IShortcode, IParkingmanagement
 			if (!empty($ev_charging) && ($ev_charging == '1')) {
 				$ev_charging = (int)$form['options']['ev_charging']['price'];
 				$price['total'] += $ev_charging;
+				$price['options'] = OptionLines::add($price['options'], 'ev_charging', $ev_charging);
 				Logger::info("price.getPrice.ev_charging", ['price' => $ev_charging]);
 			}
 

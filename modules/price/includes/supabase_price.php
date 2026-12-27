@@ -42,7 +42,8 @@ class SupabasePrice
 
 	/**
 	 * Applies the site's price source to a price computed from parkineo's grid, before
-	 * options: `total_reel` is the parking price, `total` adds the automatic fees.
+	 * options: `total_reel` is the parking price, `total` adds the automatic fees, which
+	 * `options` lists.
 	 */
 	public static function apply(array $price, array $site, VehicleType $vehicle, ParkingType $parking, string $departure, string $return, int $passengers, ?SupabaseClient $client = null): array
 	{
@@ -70,6 +71,7 @@ class SupabasePrice
 		if ($source === self::SOURCE_SUPABASE) {
 			$price['total_reel'] = $quote['base'];
 			$price['total'] = $quote['subtotal'];
+			$price['options'] = OptionLines::fromSupabase($quote['fees'], $quote['extra_passengers']);
 		}
 		return $price;
 	}
@@ -120,6 +122,7 @@ class SupabasePrice
 				'base' => self::amount($pricing['base_price']),
 				'subtotal' => self::amount($pricing['subtotal']),
 				'fees' => $result['fee_details'] ?? [],
+				'extra_passengers' => (int)($pricing['extra_passengers'] ?? 0),
 			];
 		} catch (Throwable $e) {
 			Logger::error('price.supabase', $context + ['error' => $e->getMessage()]);
