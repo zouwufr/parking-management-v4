@@ -5,6 +5,7 @@ namespace Payment;
 use Booking\Member;
 use Booking\Order;
 use Booking\OrderLink;
+use Booking\RecentOrders;
 use Exception;
 use JetBrains\PhpStorm\NoReturn;
 use ParkingManagement\API\StripeAPI;
@@ -26,7 +27,8 @@ class Stripe implements IPayment
 	private array $properties;
 	private string $payment_url;
 	private float $amount;
-
+	/** Payment page of this request's order that can still be paid, see settledPage(). */
+	private static ?object $open = null;
 
 	public function __construct(array $config, int $order_id)
 	{
@@ -50,6 +52,45 @@ class Stripe implements IPayment
 	}
 
 	/**
+	 * Looks at the payment pages already opened for an order, before the customer goes on with it:
+	 * a paid one is recorded, and one that is still open is used again.
+	 *
+	 * @param bool $close whether nothing must be paid on them any more, because the order changes
+	 * @return string address that follows the payment, when it was made; '' otherwise
+	 * @throws ApiErrorException|Exception when Stripe doesn't say: a payment could be missed
+	 */
+	public static function settledPage(array $config, int $order_id, bool $close): string
+	{
+		$stripe = new StripeClient(self::secretKey($config));
+		foreach (RecentOrders::paymentPages($order_id) as $session_id) {
+			try {
+				$session = $stripe->checkout->sessions->retrieve($session_id);
+			} catch (ApiErrorException $e) {
+				if ($e->getStripeCode() === 'resource_missing') // the site now uses another account
+					continue;
+				throw $e;
+			}
+			if ($close && $session->status === 'open') {
+				try {
+					$session = $stripe->checkout->sessions->expire($session_id);
+				} catch (ApiErrorException) { // paid at this moment
+					$session = $stripe->checkout->sessions->retrieve($session_id);
+				}
+				if ($session->status === 'open')
+					throw new Exception('the payment page could not be closed');
+			}
+			if ($session->status === 'complete') {
+				if ($session->payment_status === 'paid')
+					self::recordPayment($session, $order_id);
+				return str_replace('{CHECKOUT_SESSION_ID}', $session->id, $session->success_url);
+			}
+			if ($session->status === 'open')
+				self::$open = $session;
+		}
+		return '';
+	}
+
+	/**
 	 * Records the payment of the Stripe session named in the address, when Stripe says that it was
 	 * made for this order, by this site, and paid.
 	 *
@@ -66,9 +107,7 @@ class Stripe implements IPayment
 				Logger::warning("stripe.updatePaymentStatus", ["message" => "invalid session_id format"]);
 				return false;
 			}
-			$test_enabled = $config['active-test'] === '1';
-			$secretKey = $test_enabled ? $properties['secret_key_test']['value'] : $properties['secret_key']['value'];
-			$stripe = new StripeClient($secretKey);
+			$stripe = new StripeClient(self::secretKey($config));
 			$session = $stripe->checkout->sessions->retrieve($session_id);
 
 			// Verify that the session was made for this order and brings back to this site
@@ -89,9 +128,7 @@ class Stripe implements IPayment
 			]);
 			if ($session->payment_status != 'paid')
 				return false;
-			$order = new Order();
-			// Normally recorded within seconds. An older link that comes back was paid before its session expired
-			$order->update_payment($order_id, date('Y-m-d H:i:s', min(time(), $session->expires_at)), $amount, PaymentID::STRIPE);
+			self::recordPayment($session, (int)$order_id);
 			$paid_amount = (float)$amount;
 			return true;
 		} catch (Exception|ApiErrorException $e) {
@@ -110,6 +147,20 @@ class Stripe implements IPayment
 		return false;
 	}
 
+	/**
+	 * @throws Exception
+	 */
+	private static function recordPayment(object $session, int $order_id): void
+	{
+		// Normally recorded within seconds. An older link that comes back was paid before its session expired
+		(new Order())->update_payment($order_id, date('Y-m-d H:i:s', min(time(), $session->expires_at)), $session->amount_total / 100, PaymentID::STRIPE);
+	}
+
+	private static function secretKey(array $config): string
+	{
+		return $config['properties']['stripe'][$config['active-test'] === '1' ? 'secret_key_test' : 'secret_key']['value'];
+	}
+
 	private function initPayment(): string
 	{
 		$data = [];
@@ -122,8 +173,9 @@ class Stripe implements IPayment
 				return '';
 			$data['member'] = $member->read($data['order']['membre_id']);
 			$this->amount = $data['order']['total'];
-			$test_enabled = $this->config['active-test'] === '1';
-			$secretKey = $test_enabled ? $this->properties['secret_key_test']['value'] : $this->properties['secret_key']['value'];
+			if (self::$open && (int)self::$open->metadata['id_commande'] === $this->order_id && self::$open->amount_total === (int)round($this->amount * 100))
+				return self::$open->url;
+			$secretKey = self::secretKey($this->config);
 			$customer = $this->getOrCreateClient($secretKey, $data);
 			$success_url = $this->properties['success_page']['value'] . "?from=provider&order_id={$this->order_id}" . '&session_id={CHECKOUT_SESSION_ID}';
 			$cancel_url = $this->properties['cancel_page']['value'] . "?" . OrderLink::query($this->order_id, 'cancellation');
@@ -151,6 +203,7 @@ class Stripe implements IPayment
 					'id_commande' => $this->order_id,
 				]
 			]);
+			RecentOrders::addPaymentPage($this->order_id, $checkout_session->id);
 			return $checkout_session->url;
 		} catch (Exception|ApiErrorException $e) {
 			$message = [

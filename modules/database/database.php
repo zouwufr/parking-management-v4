@@ -60,6 +60,15 @@ class database {
 		return $cache[$key];
 	}
 
+	/**
+	 * Name of a MySQL lock, the same for every website that books in these tables. A checksum:
+	 * the server's lists show these names.
+	 */
+	public static function lockName(string $subject): string
+	{
+		return 'pkmgmt_' . substr(hash('sha256', $subject), 0, 40);
+	}
+
 	public static function getError(): array
 	{
 		return self::$error;

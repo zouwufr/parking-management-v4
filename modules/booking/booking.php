@@ -7,6 +7,8 @@ use Booking\HomeForm;
 use Booking\Member;
 use Booking\Order;
 use Booking\OrderLink;
+use Booking\RecentOrders;
+use Booking\SameBooking;
 use Booking\Site;
 use Booking\SupabaseSync;
 use Booking\Vehicle;
@@ -27,6 +29,8 @@ require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS .
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "order_link.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "order.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "vehicle.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "recent_orders.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "same_booking.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "supabase_client.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "supabase_sync.php";
 
@@ -108,78 +112,90 @@ class Booking implements IShortcode, IParkingManagement
 	 */
 	public function record(): void
 	{
-		$post = array_merge($_GET, $_POST);
-		$page = home_url();
+		// When a form is sent twice, the browser leaves the first request: it ends all the same
+		ignore_user_abort(true);
+		$site = Site::current() ?? [];
+		$payment = new Payment($this->pm);
+		$payment->setSite($site);
+		$notification = new Notification($this->pm);
+		$same = new SameBooking($site);
 
 		try {
-			$member = new Member();
-			$member_id = $member->isMemberExists($post['email']);
-			if (!$member_id)
-				$member_id = $member->create();
-			else
-				$member->patch($member_id, $post);
+			$same->lock();
 			$order = new Order();
-			$order_id = $order->create($member_id);
-			$vehicle = new Vehicle();
-			$vehicle->create($order_id);
+			$same->find($order);
+			if ($same->order_id) {
+				$order_id = $same->order_id;
+				$payment->setOrderId($order_id);
+				$this->goOn($same, $order, $payment, $site);
+			} elseif ($order_id = $same->elsewhere($order)) {
+				$notification->booked($order_id, $site, true);
+				throw new Exception(__('This booking already exists. Its confirmation was sent to this email address.', 'parking-management'));
+			} else {
+				$order_id = $order->create((new Member())->fromForm());
+				(new Vehicle())->create($order_id);
+				RecentOrders::remember($order_id, SameBooking::form(), $order->written($order_id));
+				// Best-effort mirror to Supabase - never fails the booking itself, see
+				// SupabaseSync::pushOrder().
+				SupabaseSync::pushOrder($order_id, $site);
+				$payment->setOrderId($order_id);
+			}
 
-			$site = Site::current();
-			// Best-effort mirror to Supabase - never fails the booking itself, see
-			// SupabaseSync::pushOrder().
-			SupabaseSync::pushOrder($order_id, $site ?? []);
-
-			$payment = new Payment($this->pm);
-			$payment->setSite($site ?? []);
-			$payment->setOrderId($order_id);
 			if ($payment->isEnabled() && $payment->doRedirect()) {
-				$_GET['order_id'] = $order_id;
 				Logger::debug('booking.record', ["order_id" => $order_id]);
-				$data = $this->getData($order_id, $member_id, $site ?? []);
-				$not = new Notification($this->pm);
-				$not->confirmation($data, $site ?? []);
+				$notification->booked($order_id, $site);
 				$payment->redirect();
 			}
-			if (!empty($site['form']['validation_page']['value']))
-				$page = $site['form']['validation_page']['value'];
-
-			wp_redirect($page . '?' . OrderLink::query($order_id, 'confirmation'));
+			wp_redirect($this->confirmationPage($order_id, $site));
 			exit(0);
 
 		} catch (Exception $e) {
+			$same->unlock();
 			Logger::error("booking.record", Logger::reason($e));
 			self::$refusal = $e->getMessage();
 		}
 	}
 
 	/**
+	 * Goes on with an order that this browser has already made, brought up to date with the form.
+	 * An order that is paid, changed by the staff or begun is never touched: the browser then goes
+	 * to the page that follows it, or is told that nothing changed.
+	 *
 	 * @throws Exception
 	 */
-	private function getData($order_id, $member_id, array $site): array
+	private function goOn(SameBooking $same, Order $order, Payment $payment, array $site): void
 	{
-		$orderInstance = new Order();
-		$order = $orderInstance->read($order_id);
-		$memberInstance = new Member();
-		$member = $memberInstance->read($member_id);
-		$vehicleInstance = new Vehicle();
-		$vehicle = $vehicleInstance->read($order_id);
+		$order_id = $same->order_id;
+		OrderLink::allow($order_id);
+		$waiting = $same->waiting;
+		if ($waiting)
+			$order->check($order_id);
+		try {
+			$paid_page = $payment->settledPage($waiting && $same->changed);
+		} catch (Exception $e) {
+			if ($waiting)
+				throw $e;
+			$paid_page = '';
+		}
+		if ($waiting && $paid_page === '')
+			$waiting = $same->changed ? $order->correct($order_id, (new Member())->fromForm($order_id)) : $order->resume($order_id);
+		if (!$waiting || $paid_page !== '') {
+			if ($same->changed)
+				throw new Exception(__('You already have a booking for this vehicle on these dates, paid or handled by our team. Nothing was changed: please contact us.', 'parking-management'));
+			wp_redirect($paid_page ?: $this->confirmationPage($order_id, $site));
+			exit(0);
+		}
+		if ($same->changed) {
+			(new Vehicle())->correct($order_id);
+			RecentOrders::remember($order_id, SameBooking::form(), $order->written($order_id));
+			Notification::forget($order_id, 'confirmation', 'cancellation');
+		} elseif ($same->on_hold) {
+			Notification::forget($order_id, 'cancellation');
+		}
+	}
 
-		$info = $site['info'] ?? [];
-		$form = $site['form'] ?? [];
-		$data = replacementData('member', $member);
-		$data = array_merge($data, replacementData('order', $order));
-		$data = array_merge($data, replacementData('vehicle', $vehicle));
-		$data['order_depart_formated'] = DatesRange::convertDate($data['order_depart'] . ' ' . $data['order_depart_heure'], 'Y-m-d H:i:s', 'd MMMM y H:mm');
-		$data['order_arrivee_formated'] = DatesRange::convertDate($data['order_arrivee'] . ' ' . $data['order_arrivee_heure'], 'Y-m-d H:i:s', 'd MMMM y H:mm');
-		$data['order_id'] = $_GET['order_id'];
-		$data['member_id'] = $order['membre_id'];
-		$data['info_name'] = $site['name'] ?? $this->pm->title;
-		$data['info_address'] = $info['address'] ?? '';
-		$data['info_mobile'] = $info['mobile'] ?? '';
-		$data['info_rcs'] = $info['RCS'] ?? '';
-		$data['info_email'] = $info['email'] ?? '';
-		$data['form_options_late_price'] = $form['options']['late']['price'] ?? 0;
-		$data['url_access'] = home_url();
-		$data['home_url'] = home_url();
-		return $data;
+	private function confirmationPage(int $order_id, array $site): string
+	{
+		return (($site['form']['validation_page']['value'] ?? '') ?: home_url()) . '?' . OrderLink::query($order_id, 'confirmation');
 	}
 }

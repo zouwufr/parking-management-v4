@@ -539,3 +539,19 @@ msgstr "Tarifs"
 #: admin/includes/pages.php:674
 msgid "Drag to reorder - the first active site is selected by default on the booking form"
 msgstr "Glisser pour réordonner - le premier site actif est sélectionné par défaut sur le formulaire de réservation"
+
+#: modules/booking/includes/same_booking.php
+msgid "This booking is being recorded. Please wait a moment, then send the form again."
+msgstr "Cette réservation est en cours d'enregistrement. Patientez un instant, puis renvoyez le formulaire."
+
+#: modules/booking/booking.php
+msgid "This booking already exists. Its confirmation was sent to this email address."
+msgstr "Cette réservation existe déjà. Sa confirmation a été envoyée à cette adresse email."
+
+#: modules/booking/booking.php
+msgid "You already have a booking for this vehicle on these dates, paid or handled by our team. Nothing was changed: please contact us."
+msgstr "Vous avez déjà une réservation pour ce véhicule à ces dates, payée ou prise en charge par notre équipe. Rien n'a été modifié : contactez-nous."
+
+#: modules/payment/payment.php
+msgid "Your booking is saved, but its payment can not be checked for now. Please try again in a few minutes."
+msgstr "Votre réservation est enregistrée, mais son paiement ne peut pas être vérifié pour le moment. Réessayez dans quelques minutes."

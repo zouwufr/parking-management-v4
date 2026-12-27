@@ -51,6 +51,31 @@ class Member
 	}
 
 	/**
+	 * The customer of the form: found by email address and brought up to date, or created.
+	 *
+	 * @param int $order_id order being corrected: if it is the customer's only one, the name is corrected too
+	 * @throws Exception
+	 */
+	public function fromForm(int $order_id = 0): string
+	{
+		// One request at a time for an email address: the customer of two cars booked together is created once
+		$lock = database::lockName('customer|' . strtolower($_POST['email']));
+		$this->conn->get_var($this->conn->prepare('SELECT GET_LOCK(%s, %d)', [$lock, 10]));
+		try {
+			$member_id = $this->isMemberExists($_POST['email']);
+			if (!$member_id)
+				return $this->create();
+		} finally {
+			$this->conn->get_var($this->conn->prepare('SELECT RELEASE_LOCK(%s)', [$lock]));
+		}
+		$fields = array_diff_key($_POST, ['nom' => 0, 'prenom' => 0]);
+		if ($order_id && $this->conn->get_col($this->conn->prepare("SELECT `id_commande` FROM `tbl_commande` WHERE `membre_id` = %d", [$member_id])) == [$order_id])
+			$fields = $_POST;
+		$this->patch((int)$member_id, $fields);
+		return $member_id;
+	}
+
+	/**
 	 * Creates a new member record
 	 * @return string
 	 * @throws Exception
@@ -144,7 +169,8 @@ class Member
 		// Define allowable fields for updating
 		$allowedFields = [
 			'code_postal', 'ville', 'pays',
-			'tel_fixe', 'tel_port'
+			'tel_fixe', 'tel_port',
+			'nom', 'prenom'
 		];
 
 		// Filter out any fields that aren't in the allowed list

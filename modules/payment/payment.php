@@ -130,6 +130,24 @@ class Payment implements IShortcode, IParkingManagement
 	}
 
 	/**
+	 * Before going on with an order: see Stripe::settledPage(). The other providers can't close a
+	 * page: what is paid there is recorded, and a difference with the order is logged.
+	 *
+	 * @throws Exception
+	 */
+	public function settledPage(bool $close): string
+	{
+		if (!$this->isEnabled() || $this->provider !== 'stripe')
+			return '';
+		try {
+			return Stripe::settledPage($this->config, $this->order_id, $close);
+		} catch (Exception $e) {
+			Logger::error('payment.settledPage', ['order_id' => $this->order_id, 'error' => Logger::reason($e)]);
+			throw new Exception(__('Your booking is saved, but its payment can not be checked for now. Please try again in a few minutes.', 'parking-management'));
+		}
+	}
+
+	/**
 	 * Whether the customer really comes back from the provider with this order. Stripe is asked, and
 	 * its payment recorded; the others notify the payment themselves and get a signed return address.
 	 *

@@ -14,6 +14,8 @@ namespace ParkingManagement {
 	}
 	class DatesRange { public static function convertDate(string $date): string { return $date; } }
 	class Booked { public static function is(string $day): bool { return in_array($GLOBALS['refuse'], [true, $day], true); } }
+	class Payment { public function __construct() {} public function setSite(): void {} }
+	class Notification { public function __construct() {} }
 }
 
 namespace ParkingManagement\database {
@@ -22,6 +24,7 @@ namespace ParkingManagement\database {
 		public static function connect(): object { return new \wpdb(); }
 		public static function getError(): string { return ''; }
 		public static function hasColumn(): bool { return true; }
+		public static function lockName(string $subject): string { return 'pkmgmt_' . sha1($subject); }
 	}
 }
 
@@ -39,6 +42,7 @@ namespace {
 
 		public function prepare(string $sql): string { return $sql; }
 		public function get_row(): ?array { return null; }
+		public function get_var(): ?string { return '1'; }
 		public function insert(string $table): int { $GLOBALS['written'][] = $table; return 1; }
 	}
 
@@ -208,7 +212,8 @@ namespace {
 	sort($redirects);
 	$check('redirections of the plugin', $redirects, [
 		'includes/controller.php: wp_redirect($url);', // home page form, above
-		'modules/booking/booking.php: wp_redirect($page . \'?\' . OrderLink::query($order_id, \'confirmation\'));', // order number and code
+		'modules/booking/booking.php: wp_redirect($paid_page ?: $this->confirmationPage($order_id, $site));',
+		'modules/booking/booking.php: wp_redirect($this->confirmationPage($order_id, $site));',
 		'modules/booking/includes/supabase_client.php: http_build_query($query);', // asks Supabase for a car park or an option
 		'modules/payment/includes/payplug.php: wp_redirect($this->payment_url);',
 		'modules/payment/includes/stripe.php: wp_redirect($this->payment_url);',
