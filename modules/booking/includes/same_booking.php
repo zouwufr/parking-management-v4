@@ -96,7 +96,7 @@ class SameBooking
 	/** Order of the same customer, car, car park and hours made by another browser, 0 when there is none. */
 	public function elsewhere(Order $order): int
 	{
-		$member_id = (new Member())->isMemberExists($_POST['email'] ?? '');
+		$member_id = (new Member())->isMemberExists(wp_unslash($_POST['email'] ?? ''));
 		foreach ($member_id ? $order->withSameHours((int)$member_id) : [] as $order_id) {
 			if ($this->isSameCar((int)$order_id))
 				return (int)$order_id;

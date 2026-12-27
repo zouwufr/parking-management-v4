@@ -42,6 +42,8 @@ $send = function (array $form, ?string $browser = ME) use ($newest, &$sent): arr
 	(new ReflectionProperty(Booking::class, 'refusal'))->setValue(null, null);
 	$_GET = $sent = [];
 	$_COOKIE = $browser === null ? [] : ['pkmgmt_browser' => $browser];
+	// As WordPress gives it: with a backslash before each quote
+	array_walk_recursive($form, function (mixed &$value): void { $value = addslashes($value); });
 	$_REQUEST = $_POST = $form;
 	$before = $newest();
 	try {
@@ -270,6 +272,16 @@ $wpdb->query("UPDATE `wp_options` SET `option_value` = REPLACE(`option_value`, S
 $check('two days later: as another browser', $send($a)[0], $exists);
 $send($form());
 $check('.. and the old traces are gone', $traces(), 2);
+
+// --- Quotes are saved as they were typed, for a new customer, a known one and a corrected order
+$saved = fn(): array => array_values($wpdb->get_row("SELECT m.`nom`, m.`prenom`, m.`ville`, m.`email`, v.`marque`, v.`modele`, c.`facturation` FROM `tbl_commande` c JOIN `tbl_membre` m ON m.`id_membre` = c.`membre_id` JOIN `tbl_vehicule` v ON v.`commande_id` = c.`id_commande` WHERE c.`id_commande` = {$newest()}"));
+$a = $form(['nom' => "O'Brien", 'prenom' => 'Zoé "Zaza"', 'ville' => "L'Isle", 'email' => "o'brien@example.com", 'marque' => "Cee'd", 'modele' => 'A\\B']);
+$typed = ["O'Brien", 'Zoé "Zaza"', "L'Isle", "o'brien@example.com", "Cee'd", 'A\\B', "O'Brien Zoé \"Zaza\"\n75001 L'Isle,  FRANCE"];
+$check('quotes: new customer', [$send($a)[2], $saved()], [1, $typed]);
+$check('.. sent again: same order', $send($a), ["https://checkout.example/{$page()->id}", [], 0]);
+$check('.. corrected', [$send(['nom' => "D'Arc"] + $a)[2], $saved()], [0, ["D'Arc", ...array_slice($typed, 1, 5), "D'Arc Zoé \"Zaza\"\n75001 L'Isle,  FRANCE"]]);
+$check('.. another browser: found', $send(['nom' => "D'Arc"] + $a, OTHER)[0], $exists);
+$check('.. known customer, other car', [$send(['immatriculation' => 'QU-001-OT', 'ville' => "Val d'Or"] + $a)[2], $saved()[2], $saved()[0]], [1, "Val D'Or", "D'Arc"]);
 
 // --- The same booking is still being recorded
 $lock = 0;

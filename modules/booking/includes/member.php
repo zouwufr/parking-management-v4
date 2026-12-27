@@ -58,19 +58,20 @@ class Member
 	 */
 	public function fromForm(int $order_id = 0): string
 	{
+		$sent = wp_unslash($_POST);
 		// One request at a time for an email address: the customer of two cars booked together is created once
-		$lock = database::lockName('customer|' . strtolower($_POST['email']));
+		$lock = database::lockName('customer|' . strtolower($sent['email']));
 		$this->conn->get_var($this->conn->prepare('SELECT GET_LOCK(%s, %d)', [$lock, 10]));
 		try {
-			$member_id = $this->isMemberExists($_POST['email']);
+			$member_id = $this->isMemberExists($sent['email']);
 			if (!$member_id)
 				return $this->create();
 		} finally {
 			$this->conn->get_var($this->conn->prepare('SELECT RELEASE_LOCK(%s)', [$lock]));
 		}
-		$fields = array_diff_key($_POST, ['nom' => 0, 'prenom' => 0]);
+		$fields = array_diff_key($sent, ['nom' => 0, 'prenom' => 0]);
 		if ($order_id && $this->conn->get_col($this->conn->prepare("SELECT `id_commande` FROM `tbl_commande` WHERE `membre_id` = %d", [$member_id])) == [$order_id])
-			$fields = $_POST;
+			$fields = $sent;
 		$this->patch((int)$member_id, $fields);
 		return $member_id;
 	}
@@ -83,7 +84,7 @@ class Member
 	public function create(): string
 	{
 		try {
-			$post = latin1Text(array_merge($_GET, $_POST));
+			$post = latin1Text(wp_unslash(array_merge($_GET, $_POST)));
 
 			$password = generatePassword(8);
 

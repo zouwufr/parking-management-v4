@@ -229,6 +229,7 @@ namespace {
 	function wp_json_encode(mixed $data, int $flags = 0): string { return json_encode($data, $flags); }
 	function sanitize_text_field(string $text): string { return trim($text); }
 	function sansAccent(string $text): string { return $text; }
+	function wp_unslash(mixed $value): mixed { return is_array($value) ? array_map('wp_unslash', $value) : (is_string($value) ? stripslashes($value) : $value); }
 	function latin1Text(mixed $text): mixed { return $text; }
 	function generatePassword(): string { return 'x'; }
 	function slug(string $text): string { return $text; }

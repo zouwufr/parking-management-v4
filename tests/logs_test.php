@@ -120,6 +120,7 @@ namespace {
 	function event(string $what, string $text): int { echo json_encode([$what, $text]), "\n"; return 1; }
 	function get_posts(): array { return [1]; }
 	function __(string $text): string { return $text; }
+	function wp_unslash(mixed $value): mixed { return $value; }
 	function esc_html__(string $text): string { return $text; }
 	function home_url(): string { return 'https://example.com'; }
 	function wp_parse_url(string $url, int $part): string { return parse_url($url, $part); }
