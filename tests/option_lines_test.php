@@ -103,8 +103,9 @@ namespace {
 	$pm = new ParkingManagement();
 	$grid = [Airport::ORLY->value => [VehicleType::CAR->value => [ParkingType::OUTSIDE->value => [1 => 39, 2 => 42, 3 => 45, 'jour_supplementaire' => 6]]]];
 	$option = static fn(int $price): array => ['enabled' => '1', 'price' => $price];
+	$shown = static fn(int $price): array => $option($price) + ['label' => 'For %s'];
 	$options = ['holiday' => $option(9), 'shuttle' => $option(6), 'night_extra_charge' => $option(8) + ['start' => '21:00', 'end' => '07:00'],
-		'keep_keys' => $option(10), 'ev_charging' => $option(25), 'cancellation_insurance' => $option(12)];
+		'keep_keys' => $shown(10), 'ev_charging' => $shown(25), 'cancellation_insurance' => $shown(12)];
 	$n = 0;
 	/** The price of a stay. The website's own fees are 9, 6, 8 and 15, those of Supabase 10, 7, 10 and 20. */
 	$price = function (string $source, array $more = []) use (&$n, $pm, &$options): array {
@@ -216,17 +217,23 @@ namespace {
 	});
 	$check('a season that costs less', $short(OptionLines::of($price('supabase'))), []);
 
-	// --- An option that is switched off, without a price or unknown costs and lists nothing, even when it is sent
+	// --- An option that the form doesn't show costs and lists nothing, even when it is ticked by default and sent
 	$supabase = $answer;
 	$all = $options;
 	foreach (['parkineo' => 45, 'supabase' => 50] as $source => $parking) {
 		foreach (array_keys($ticked) as $off) {
-			foreach (['switched off' => ['enabled' => '0', 'checked' => '1'] + $all[$off], 'without a price' => ['price' => ''] + $all[$off], 'unknown' => null] as $label => $option) {
-				$options = array_filter([$off => $option] + $all);
+			foreach (['switched off' => ['enabled' => '0'], 'without a price' => ['price' => ''], 'at 0' => ['price' => '0'], 'without a label' => ['label' => ''], 'unknown' => null] as $label => $change) {
+				$options = array_filter([$off => $change === null ? null : $change + ['checked' => '1'] + $all[$off]] + $all);
 				$got = $price($source, [$off => '1']);
 				$check("$source, $off $label: the parking price", [(float)$got['total'], OptionLines::of($got), Logger::$errors], [(float)$parking, [], []]);
 				$got = $price($source, array_fill_keys(array_keys($ticked), '1'));
 				$check("$source, $off $label: the two others stay", [(float)$got['total'], array_column(OptionLines::of($got), 'code')], [(float)$parking + 47 - $ticked[$off], array_values(array_diff(array_keys($ticked), [$off]))]);
+			}
+			// Shown and ticked by default: it counts when it is sent, not when the customer unticks it
+			$options = [$off => ['checked' => '1'] + $all[$off]] + $all;
+			foreach (['1' => $ticked[$off], '0' => 0] as $sent => $cost) {
+				$got = $price($source, [$off => (string)$sent]);
+				$check("$source, $off shown, sent as $sent", [(float)$got['total'], array_column(OptionLines::of($got), 'code')], [(float)$parking + $cost, $cost ? [$off] : []]);
 			}
 		}
 	}
