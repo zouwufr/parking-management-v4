@@ -83,6 +83,8 @@ namespace Stripe {
 			$this->checkout = (object)['sessions' => new class {
 				public function create(array $args): object
 				{
+					if ($GLOBALS['no_page'] ?? false)
+						throw new Exception\ApiErrorException('api_error');
 					$id = 'cs_live_' . (count($GLOBALS['sessions']) + 1);
 					return $GLOBALS['sessions'][$id] = (object)['id' => $id, 'url' => "https://checkout.example/$id", 'metadata' => $args['metadata'],
 						'success_url' => $args['success_url'], 'cancel_url' => $args['cancel_url'], 'amount_total' => (int)$args['line_items'][0]['price_data']['unit_amount'],
@@ -132,6 +134,8 @@ namespace Payplug {
 		public static function create(array $args): object
 		{
 			$GLOBALS['payplug'] = $args;
+			if ($GLOBALS['no_page'] ?? false)
+				throw new \Exception('no answer');
 			return (object)['hosted_payment' => (object)['payment_url' => 'https://payplug.example/1']];
 		}
 	}

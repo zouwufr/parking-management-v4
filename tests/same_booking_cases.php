@@ -286,6 +286,21 @@ $link = function (int $id): string { OrderLink::allow($id); return 'https://www.
 $check('.. once', [$open($link($id)), $send($a), $open($link($id))], [$both, $got = ["/booked/?order_id=$id&CODE", [], 0], []]);
 $check('.. once more when corrected', [$send(['nb_pax' => '3'] + $a), $open($link($id)), $open($link($id))], [$got, $both, []]);
 
+// --- The provider can't open a payment page: the order is saved, its confirmation page follows
+foreach (['stripe', 'payplug'] as $provider) {
+	$sites[7] = $site($provider);
+	$a = $form();
+	$no_page = true;
+	$got = $send($a);
+	$id = $newest();
+	$check("$provider has no page: confirmation page, summary sent", $got, ["/booked/?order_id=$id&CODE", $both, 1]);
+	$check('.. saved, not paid', $state($id), [0, 1, 0, 0, (int)$order($id)['total']]);
+	$check('.. no second summary', [$open($link($id)), $send($a)], [[], ["/booked/?order_id=$id&CODE", [], 0]]);
+	$no_page = false;
+	$got = $send($a);
+	$check('.. sent again later: pays the same order', [str_contains($got[0], '.example/'), $got[1], $got[2]], [true, [], 0]);
+}
+
 // --- The other providers: no page to close, the amount really paid is recorded
 $sites[7] = $site('payplug');
 $a = $form();

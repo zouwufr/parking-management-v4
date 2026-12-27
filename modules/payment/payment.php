@@ -6,7 +6,6 @@ use Booking\Order;
 use Booking\OrderLink;
 use Booking\Site;
 use Exception;
-use JetBrains\PhpStorm\NoReturn;
 use ParkingManagement\interfaces\IParkingmanagement;
 use ParkingManagement\interfaces\IPayment;
 use ParkingManagement\interfaces\IShortcode;
@@ -74,7 +73,8 @@ class Payment implements IShortcode, IParkingManagement
 		return $instance->pay();
 	}
 
-	#[NoReturn] public function redirect(): void
+	/** Sends the browser to the provider. Returns when the provider gives no page to pay on. */
+	public function redirect(): void
 	{
 		$instance = $this->getInstanceProvider();
 		$instance->redirect();
