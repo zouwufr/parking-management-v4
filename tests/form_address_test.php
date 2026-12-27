@@ -211,6 +211,7 @@ namespace {
 		$script = $source("booking/js/$file");
 		preg_match('/priceFields = \[(.*?)]/s', $script, $match);
 		$check("$file: the same list", preg_match_all("/'(\w+)'/", $match[1] ?? '', $names) ? $names[1] : [], $list);
+		$check("$file: a price that comes late is not shown", str_contains($script, 'if (request !== lastPriceRequest)') || preg_match('/v1\/prices.*?async: false/s', $script) === 1, true);
 		$check("$file: never the whole form", str_contains($script, '.serialize()'), false);
 		preg_match_all('/data: (.+),?$/m', $script, $data);
 		$check("$file: what the requests hold", array_values(array_diff(array_map(fn($d) => rtrim($d, ','), $data[1]), ['{site_id: siteId}', "priceRequest('#reservation')", "priceRequest('#quote')"])), []);

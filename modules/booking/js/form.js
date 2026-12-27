@@ -18,7 +18,11 @@ document.addEventListener('DOMContentLoaded', function () {
 		}));
 	}
 
+	// The answers can arrive in another order than the requests: only the last one counts
+	let lastPriceRequest = 0;
+
 	function getPrice() {
+		const request = ++lastPriceRequest;
 		if (
 			$('#depart').val().length === 0
 			|| $('#retour').val().length === 0
@@ -35,6 +39,8 @@ document.addEventListener('DOMContentLoaded', function () {
 				console.error("get price failed", f);
 			},
 			success: function (data) {
+				if (request !== lastPriceRequest)
+					return;
 				if (data.toolong === 0) {
 					if (data.complet === 0) {
 						const total = parseInt(!isNaN(parseFloat(data.total)) ? data.total : '0');
