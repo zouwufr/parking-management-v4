@@ -41,7 +41,7 @@ class Member
 	{
 		try {
 			$sql = "SELECT `id_membre` FROM `tbl_membre` WHERE `email` = %s";
-			if (!$row = $this->conn->get_row($this->conn->prepare($sql, [$email]), ARRAY_A))
+			if (!$row = $this->conn->get_row($this->conn->prepare($sql, [latin1Text($email)]), ARRAY_A))
 				return false;
 			return $row["id_membre"];
 		} catch (Exception $e) {
@@ -59,7 +59,7 @@ class Member
 	public function create(): string
 	{
 		try {
-			$post = array_merge($_GET, $_POST);
+			$post = latin1Text(array_merge($_GET, $_POST));
 
 			// Log the incoming request data
 			Logger::info("member.create.request", [
@@ -159,7 +159,7 @@ class Member
 		];
 
 		// Filter out any fields that aren't in the allowed list
-		$updateFields = array_intersect_key($fields, array_flip($allowedFields));
+		$updateFields = latin1Text(array_intersect_key($fields, array_flip($allowedFields)));
 
 		if (empty($updateFields)) {
 			Logger::error("member.patch", [

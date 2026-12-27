@@ -86,6 +86,7 @@ namespace {
 	function home_url(): string { return 'https://example.com'; }
 	function wp_parse_url(string $url, int $part): mixed { return parse_url($url, $part); }
 	function sansAccent(string $text): string { return $text; }
+	function latin1Text(mixed $text): mixed { return $text; }
 	function getParkingManagementInstance(): object { return $GLOBALS['pm']; }
 
 	foreach (glob(__DIR__ . '/../includes/interfaces/*.php') as $file) {

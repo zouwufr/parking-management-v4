@@ -21,7 +21,7 @@ class Vehicle
 			return;
 		}
 		$this->conn = $conn;
-		$this->data = array_merge($_GET, $_POST);
+		$this->data = latin1Text(array_merge($_GET, $_POST));
 	}
 
 	/**

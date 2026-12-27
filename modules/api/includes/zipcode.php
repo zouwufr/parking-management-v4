@@ -51,7 +51,7 @@ class Zipcode extends API
 			if ($results = $conn->get_results(
 				$conn->prepare(
 					"SELECT `id_code_postal`, `pays_id`, `code_postal`, `ville` FROM `tbl_code_postal` WHERE `code_postal` LIKE %s ORDER BY `pays_id` , `code_postal` ",
-					[addslashes($request['term']) . "%"]
+					[addslashes(latin1Text($request['term'])) . "%"]
 				), ARRAY_A)) {
 				foreach ($results as $row) {
 					$data[] = array(

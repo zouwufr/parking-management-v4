@@ -51,7 +51,7 @@ class Order
 		$pm = getParkingManagementInstance();
 		$this->pm = $pm;
 		$this->conn = database::connect();
-		$this->data = $_POST;
+		$this->data = latin1Text($_POST);
 		$site_id = $this->getData('site_id');
 		$this->site = !empty($site_id) ? Site::find($site_id) : Site::defaultSite();
 		if (empty($this->site)) {
