@@ -9,6 +9,7 @@ use ParkingManagement\ParkingManagement;
 use ParkingManagement\Template;
 
 require_once PKMGMT_PLUGIN_DIR . DS . "admin" . DS . "includes" . DS . "pages.php";
+require_once PKMGMT_PLUGIN_DIR . DS . "admin" . DS . "includes" . DS . "refused_mails_notice.php";
 
 
 class Admin
@@ -27,6 +28,8 @@ class Admin
 
 		add_action('admin_menu', array($this, 'menu'), 9, 0);
 		add_action('pkmgmt_admin_notices', array('ParkingManagement\Admin\Pages', 'notices_message'), 10, 3);
+		add_action('admin_notices', [RefusedMailsNotice::class, 'show']);
+		add_action('admin_post_' . RefusedMailsNotice::ACTION, [RefusedMailsNotice::class, 'settle']);
 	}
 
 	public static function enqueue_scripts($hook_suffix): void

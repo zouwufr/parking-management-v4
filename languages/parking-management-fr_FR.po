@@ -639,3 +639,75 @@ msgstr "passage en cours, aucune réservation n'est prise pendant quelques minut
 #: admin/includes/pages.php
 msgid "not known, no booking is taken."
 msgstr "inconnu, aucune réservation n'est prise."
+
+#: admin/includes/refused_mails_notice.php
+msgid "Booking emails that were not sent: %1$d, since %2$s."
+msgstr "Emails de réservation qui ne sont pas partis : %1$d, depuis le %2$s."
+
+#: admin/includes/refused_mails_notice.php
+msgid "Only the last %d are listed here."
+msgstr "Seuls les %d derniers sont listés ici."
+
+#: admin/includes/refused_mails_notice.php
+msgid "Confirmation not received, orders: %s."
+msgstr "Confirmation pas reçue, commandes : %s."
+
+#: admin/includes/refused_mails_notice.php
+msgid "To do: in parkineo, edit each of these orders, tick \"Renvoyer Mail\" and save. The customer then gets the confirmation."
+msgstr "À faire : dans parkineo, modifiez chacune de ces commandes, cochez « Renvoyer Mail » et enregistrez. Le client reçoit alors sa confirmation."
+
+#: admin/includes/refused_mails_notice.php
+msgid "Email to finish the payment not received, orders: %s."
+msgstr "Email pour terminer le paiement pas reçu, commandes : %s."
+
+#: admin/includes/refused_mails_notice.php
+msgid "Check in parkineo whether they are paid before sending a confirmation."
+msgstr "Vérifiez dans parkineo si elles sont payées avant d'envoyer une confirmation."
+
+#: admin/includes/refused_mails_notice.php
+msgid "Why:"
+msgstr "Raison :"
+
+#: admin/includes/refused_mails_notice.php
+msgid "An email was sent since the last failure, on %s: sending works again."
+msgstr "Un email est bien parti depuis le dernier échec, le %s : les envois fonctionnent de nouveau."
+
+#: admin/includes/refused_mails_notice.php
+msgid "No email was sent since the last failure, on %s: the next ones may fail too."
+msgstr "Aucun email n'est parti depuis le dernier échec, le %s : les prochains risquent d'échouer aussi."
+
+#: admin/includes/refused_mails_notice.php
+msgid "Then check the email settings, in the Notification tab of the car park."
+msgstr "Vérifiez ensuite les réglages des emails, dans l'onglet Notification du parking."
+
+#: admin/includes/refused_mails_notice.php
+msgid "Dealt with"
+msgstr "C'est traité"
+
+#: admin/includes/refused_mails_notice.php
+msgid "the email settings of this website are not complete"
+msgstr "les réglages des emails de ce site sont incomplets"
+
+#: admin/includes/refused_mails_notice.php
+msgid "the mail server refused the login or the password"
+msgstr "le serveur d'emails a refusé l'identifiant ou le mot de passe"
+
+#: admin/includes/refused_mails_notice.php
+msgid "the mail server could not be reached"
+msgstr "le serveur d'emails n'a pas pu être joint"
+
+#: admin/includes/refused_mails_notice.php
+msgid "the mail server refused the address of the sender"
+msgstr "le serveur d'emails a refusé l'adresse de l'expéditeur"
+
+#: admin/includes/refused_mails_notice.php
+msgid "the address of the customer was refused, check it in parkineo"
+msgstr "l'adresse du client a été refusée, vérifiez-la dans parkineo"
+
+#: admin/includes/refused_mails_notice.php
+msgid "the mail server refused the message"
+msgstr "le serveur d'emails a refusé le message"
+
+#: admin/includes/refused_mails_notice.php
+msgid "unknown reason, see the log of the plugin"
+msgstr "raison inconnue, voir le journal du plugin"

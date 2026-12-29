@@ -19,6 +19,7 @@ function pkmgmt_delete_plugin(): void
 	global $wpdb;
 
 	delete_option('pkmgmt');
+	delete_option('pkmgmt_refused_mails');
 
 	$posts = get_posts(
 		array(

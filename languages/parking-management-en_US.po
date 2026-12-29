@@ -595,3 +595,75 @@ msgstr ""
 #: admin/includes/pages.php
 msgid "not known, no booking is taken."
 msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "Booking emails that were not sent: %1$d, since %2$s."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "Only the last %d are listed here."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "Confirmation not received, orders: %s."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "To do: in parkineo, edit each of these orders, tick \"Renvoyer Mail\" and save. The customer then gets the confirmation."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "Email to finish the payment not received, orders: %s."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "Check in parkineo whether they are paid before sending a confirmation."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "Why:"
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "An email was sent since the last failure, on %s: sending works again."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "No email was sent since the last failure, on %s: the next ones may fail too."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "Then check the email settings, in the Notification tab of the car park."
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "Dealt with"
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "the email settings of this website are not complete"
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "the mail server refused the login or the password"
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "the mail server could not be reached"
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "the mail server refused the address of the sender"
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "the address of the customer was refused, check it in parkineo"
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "the mail server refused the message"
+msgstr ""
+
+#: admin/includes/refused_mails_notice.php
+msgid "unknown reason, see the log of the plugin"
+msgstr ""
