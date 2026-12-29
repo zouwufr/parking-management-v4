@@ -60,6 +60,8 @@ $send = function (array $form, ?string $browser = ME) use ($newest, &$sent): arr
 	} catch (Redirect $r) {
 		$to = preg_replace(['/pkmgmt_code=\w+/', '#https://www.example.com#'], ['CODE', ''], $r->getMessage());
 	}
+	array_map(fn(callable $do) => $do(), $GLOBALS['at_the_end'] ?? []);
+	$GLOBALS['at_the_end'] = [];
 	$_POST = $_REQUEST = $_COOKIE = [];
 	return [$to, $sent, $newest() - $before];
 };
@@ -89,6 +91,10 @@ $both = ['Summary of your order', 'SMS'];
 $exists = 'This booking already exists. Its confirmation was sent to this email address.';
 $handled = 'You already have a booking for this vehicle on these dates, paid or handled by our team. Nothing was changed: please contact us.';
 
+// Only SQLite tells which locks are taken; a real server keeps them
+$sqlite = !getenv('PKMGMT_TEST_DSN');
+$locks = $unlocked = [];
+
 // --- Same browser, nothing changed: the same order, the same payment page, no email
 $a = $form();
 $check('first time', $send($a), ['https://checkout.example/cs_live_1', $both, 1]);
@@ -96,7 +102,7 @@ $id = $newest();
 $check('sent again: same payment page', $send($a), ['https://checkout.example/cs_live_1', [], 0]);
 $check('.. five times', array_map(fn() => $send($a), range(1, 5)), array_fill(0, 5, ['https://checkout.example/cs_live_1', [], 0]));
 $check('.. one order, waiting', $state($id), [0, 1, 0, 0, 58]);
-$check('.. the locks: one for the car, one for the new customer; nothing readable in them', [count(array_unique($locks)), count(preg_grep('/^pkmgmt_[0-9a-f]{40}$/', $locks)) === count($locks)], [2, true]);
+if ($sqlite) $check('.. the locks: one for the car, one for the new customer; nothing readable in them', [count(array_unique($locks)), count(preg_grep('/^pkmgmt_[0-9a-f]{40}$/', $locks)) === count($locks)], [2, true]);
 $sessions['cs_live_1']->status = 'expired';
 $check('payment page expired: a new one', $send($a), ['https://checkout.example/cs_live_2', [], 0]);
 
@@ -324,8 +330,59 @@ $check('.. known customer, other car', [$send(['immatriculation' => 'QU-001-OT',
 
 // --- The same booking is still being recorded
 $lock = 0;
-$check('waited in vain: says so', $send($form()), ['This booking is being recorded. Please wait a moment, then send the form again.', [], 0]);
+if ($sqlite) $check('waited in vain: says so', $send($form()), ['This booking is being recorded. Please wait a moment, then send the form again.', [], 0]);
 $lock = null;
+
+// --- No connection when the form arrives, and one just after: asked to try again, nothing saved
+$wait = 'The bookings of this car park are being updated. Please try again in a few minutes.';
+foreach ([1, 2, 3] as $times) {
+	$a = $form();
+	$no_connection = $times;
+	$check("no connection $times times: says so", $send($a), [$wait, [], 0]);
+	$no_connection = 0;
+	$check('.. sent again: booked, then the same order', [$send($a)[2], $send($a)[2]], [1, 0]);
+}
+foreach (['the same browser' => ME, 'another browser' => OTHER] as $who => $browser) {
+	$a = $form();
+	$second = null;
+	$before = $newest();
+	$click = function () use ($send, $a, $browser, &$second, &$before_insert): void {
+		$before_insert = [];
+		$request = [$_POST, $_REQUEST, $_COOKIE];
+		$second = $send($a, $browser);
+		[$_POST, $_REQUEST, $_COOKIE] = $request;
+	};
+	$no_connection = 1;
+	$before_insert = ['tbl_commande' => $click];
+	$first = $send($a);
+	if ($second === null)
+		$click();
+	$check("double click, no connection for the first, $who: one order", [$first, $second[2], $newest() - $before], [[$wait, [], 0], 1, 1]);
+}
+if ($sqlite) {
+	$taken = [$locks, $unlocked];
+	foreach ([2006, 2013, 4031] as $lock_error)
+		$check("connection cut while waiting ($lock_error): says so", $send($form()), [$wait, [], 0]);
+	foreach ([1317, 3024] as $lock_error)
+		$check("other error ($lock_error): booked", $send($form())[2], 1);
+	$lock_error = 0;
+	// No lock was taken here
+	[$locks, $unlocked] = $taken;
+}
+
+// --- Recorded by another request while this one waits for the lock: what is read after the wait counts
+foreach ($sqlite ? ['the same browser' => ME, 'another browser' => OTHER] : [] as $who => $browser) {
+	$a = $form();
+	$first = null;
+	$while_waiting = function () use ($send, $a, $browser, &$first, &$while_waiting): void {
+		$while_waiting = null;
+		$request = [$_POST, $_REQUEST, $_COOKIE];
+		$first = $send($a, $browser);
+		[$_POST, $_REQUEST, $_COOKIE] = $request;
+	};
+	[$to, , $new] = $send($a);
+	$check("two at the same moment, $who: one order", [$first[2], $new, $to], [1, 1, $browser === ME ? $first[0] : $exists]);
+}
 
 // --- Without redirection to the payment
 $sites[7] = $site('stripe', false);
@@ -360,6 +417,12 @@ Logger::$errors = [];
 (new Order())->update_payment($newest(), date('Y-m-d H:i:s'), 58, PaymentID::PAYPLUG, 'pay_1');
 $check('.. the old page is paid: that amount, and it is logged', [$state($newest()), count(preg_grep('/not the total/', Logger::$errors))], [[0, 2, 58, 3, 60], 1]);
 $check('.. then nothing changes any more', $send(['nb_pax' => '3'] + $a)[0], $handled);
+
+// --- Each lock is released as many times as it was taken, whatever became of the form
+if ($sqlite) {
+	$count = function (array $names): array { $names = array_count_values($names); ksort($names); return $names; };
+	$check('locks: all released', [count($locks) > 100, $count($unlocked)], [true, $count($locks)]);
+}
 
 echo $failures === 0 ? "All tests passed ($checks checks)\n" : "$failures of $checks failed\n";
 exit($failures === 0 ? 0 : 1);

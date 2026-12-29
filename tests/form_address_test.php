@@ -26,6 +26,7 @@ namespace ParkingManagement\database {
 		public static function hasColumn(): bool { return true; }
 		public static function lockName(string $subject): string { return 'pkmgmt_' . sha1($subject); }
 		public static function errno(): int { return 1146; }
+		public static function failure(\wpdb $conn): ?int { return $conn->last_error === '' ? null : 1146; }
 	}
 }
 

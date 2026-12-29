@@ -56,6 +56,7 @@ namespace ParkingManagement\database {
 				public function get_row(string $sql, string $output): ?array { return null; }
 			};
 		}
+		public static function failure(): ?int { return null; }
 	}
 }
 

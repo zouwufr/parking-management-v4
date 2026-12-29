@@ -92,8 +92,9 @@ class Logger
 			self::$useDatabase = self::$info['logs']['database'] == '1';
 		if (empty(self::$useFile))
 			self::$useFile = self::$info['logs']['file'] == '1';
-		if (!self::$conn)
-			self::$conn = database::connect();
+		// Apart: a line is often written between a query and the reading of its error or its new id
+		if (self::$useDatabase && !self::$conn)
+			self::$conn = database::connectApart();
 		if (self::$useFile && !is_dir(self::logDirectory)) {
 			mkdir(self::logDirectory, 0755, true);
 		}

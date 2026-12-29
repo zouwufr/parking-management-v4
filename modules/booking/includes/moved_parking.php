@@ -69,7 +69,7 @@ class MovedParking
 	private static function read(?wpdb $conn): array|int|null
 	{
 		$rows = $conn?->get_results(self::QUERY, ARRAY_A);
-		$error = $conn === null ? 0 : self::lastError($conn);
+		$error = $conn === null ? 0 : database::failure($conn);
 		if ($error === null)
 			return array_column($rows ?? [], null, 'site_id');
 		return $error === self::NO_TABLE ? null : $error;
@@ -85,13 +85,7 @@ class MovedParking
 	public static function errorOf(wpdb $conn, string $sql): ?int
 	{
 		$conn->query($sql);
-		return self::lastError($conn);
-	}
-
-	/** Without a connection, WordPress sends no query and says nothing of it. */
-	private static function lastError(wpdb $conn): ?int
-	{
-		return $conn->ready && $conn->last_error === '' ? null : database::errno($conn);
+		return database::failure($conn);
 	}
 
 	private static function in(array|int|null $all, int $site_id): self

@@ -97,7 +97,8 @@ namespace {
 	{
 		public string $last_error = '', $dbname = 'test';
 		public int $insert_id = 7;
-		public ?object $dbh = null;
+		public ?object $dbh;
+		public function __construct() { $this->dbh = new stdClass(); }
 		public bool $quiet = false, $ready = true;
 		public function hide_errors(): void {}
 		public function suppress_errors(): void { $this->quiet = true; }

@@ -359,7 +359,8 @@ class Order
 		    FROM `tbl_commande` WHERE `id_commande` = %d';
 		$result = $this->conn->get_row($this->conn->prepare($query, [$order_id]), ARRAY_A);
 		if ($result === null) {
-			throw new Exception("Order not found with id: " . $order_id);
+			$error = database::failure($this->conn);
+			throw new Exception($error === null ? "Order not found with id: $order_id" : "Order $order_id could not be read: MySQL error $error");
 		}
 		return $result;
 	}
