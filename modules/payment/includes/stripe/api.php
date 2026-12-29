@@ -10,6 +10,7 @@ use ParkingManagement\PaymentID;
 use Stripe\Checkout\Session;
 use Stripe\Exception\SignatureVerificationException;
 use Stripe\Stripe;
+use Stripe\StripeClient;
 use Stripe\Webhook;
 use UnexpectedValueException;
 use WP_Error;
@@ -99,7 +100,8 @@ class StripeAPI extends API
 						$payment_date = date('Y-m-d H:i:s', $event->created);
 						$amount = $session->amount_total / 100;
 						$payment_id = PaymentID::STRIPE;
-						if ($order->update_payment((int)$order_id, $payment_date, $amount, $payment_id))
+						if ($order->update_payment((int)$order_id, $payment_date, $amount, $payment_id, \Payment\Stripe::paymentKey($session),
+							static fn(): string => \Payment\Stripe::paidAt(new StripeClient($secretKey), $session)))
 							Logger::info("stripe.api.create_item", ['message' => "record payment status recorded", 'order_id' => $order_id, 'amount' => $amount]);
 					}
 				}

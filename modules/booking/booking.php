@@ -2,9 +2,11 @@
 
 namespace ParkingManagement;
 
+use Booking\BookingsClosed;
 use Booking\Form;
 use Booking\HomeForm;
 use Booking\Member;
+use Booking\MovedParking;
 use Booking\Order;
 use Booking\OrderLink;
 use Booking\RecentOrders;
@@ -23,6 +25,9 @@ require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "types" . DS . "a
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "types" . DS . "terminal.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "types" . DS . "order_status.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "site.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "moved_parking.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "late_payment.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "website_version.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "form.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "home_form.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "booking" . DS . "includes" . DS . "member.php";
@@ -39,7 +44,7 @@ class Booking implements IShortcode, IParkingManagement
 
 	private ParkingManagement $pm;
 
-	/** Why this request's booking was refused, for the form that it shows again. */
+	/** Why this request's booking was refused, for the form that it shows again. HTML. */
 	private static ?string $refusal = null;
 
 	public function __construct(ParkingManagement $pm)
@@ -84,7 +89,7 @@ class Booking implements IShortcode, IParkingManagement
 
 	private function message(): string
 	{
-		return self::$refusal === null ? '' : Html::_alert('danger', esc_html(self::$refusal));
+		return self::$refusal ?? '';
 	}
 
 
@@ -123,14 +128,26 @@ class Booking implements IShortcode, IParkingManagement
 		try {
 			$same->lock();
 			$order = new Order();
-			$same->find($order);
+			$parking = MovedParking::of(Order::resolveLegacySiteID($site)->value);
+			$same->find($order, $parking->isOpen());
 			if ($same->order_id) {
 				$order_id = $same->order_id;
 				$payment->setOrderId($order_id);
-				$this->goOn($same, $order, $payment, $site);
+				try {
+					if ($parking->isOpen())
+						$this->goOn($same, $order, $payment, $site);
+				} catch (BookingsClosed $e) {
+					$parking = $e->parking;
+				}
+				if (!$parking->isOpen()) {
+					$this->goOnClosed($same, $payment, $parking, $site);
+					return;
+				}
 			} elseif ($order_id = $same->elsewhere($order)) {
 				$notification->booked($order_id, $site, true);
 				throw new Exception(__('This booking already exists. Its confirmation was sent to this email address.', 'parking-management'));
+			} elseif (!$parking->isOpen()) {
+				throw new BookingsClosed($parking);
 			} else {
 				$order_id = $order->create((new Member())->fromForm());
 				(new Vehicle())->create($order_id);
@@ -149,11 +166,44 @@ class Booking implements IShortcode, IParkingManagement
 			wp_redirect($this->confirmationPage($order_id, $site));
 			exit(0);
 
+		} catch (BookingsClosed $e) {
+			$same->unlock();
+			Logger::info("booking.record", Logger::reason($e));
+			self::$refusal = MovedParking::notice($e->parking->message($site), $e->parking->url(Form::submitted()));
 		} catch (Exception $e) {
 			$same->unlock();
 			Logger::error("booking.record", Logger::reason($e));
-			self::$refusal = $e->getMessage();
+			self::$refusal = Html::_alert('danger', esc_html($e->getMessage()));
 		}
+	}
+
+	/**
+	 * Same, once the car park no longer takes its bookings here. An order that is paid or still
+	 * counts moved with it, and the customer keeps it as it is; one that waited for its payment has
+	 * no place any more, and is booked again. Nothing is written, except a payment already made.
+	 *
+	 * @throws Exception
+	 */
+	private function goOnClosed(SameBooking $same, Payment $payment, MovedParking $parking, array $site): void
+	{
+		$order_id = $same->order_id;
+		OrderLink::allow($order_id);
+		// Closed when the customer books it again: it must not be paid any more
+		$paid_page = $same->waiting ? $payment->settledPage($same->on_hold && $parking->hasMoved()) : '';
+		if ($paid_page === '' && $same->on_hold) {
+			if ($same->waiting)
+				throw new BookingsClosed($parking);
+			$message = MovedParking::paymentToCheck();
+		} elseif ($same->changed) {
+			throw new Exception(__('You already have a booking for this vehicle on these dates, paid or handled by our team. Nothing was changed: please contact us.', 'parking-management'));
+		} elseif ($paid_page === '' && $same->waiting) {
+			$message = MovedParking::toPayOnArrival($site);
+		} else {
+			wp_redirect($paid_page ?: $this->confirmationPage($order_id, $site));
+			exit(0);
+		}
+		$same->unlock();
+		self::$refusal = MovedParking::notice($message);
 	}
 
 	/**

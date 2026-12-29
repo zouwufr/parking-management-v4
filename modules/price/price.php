@@ -2,6 +2,7 @@
 
 namespace ParkingManagement;
 
+use Booking\MovedParking;
 use Booking\Order;
 use Booking\ParkingType;
 use Booking\Site;
@@ -20,6 +21,7 @@ require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "tariff_grid.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "option_lines.php";
 require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "supabase_price.php";
+require_once PKMGMT_PLUGIN_MODULES_DIR . DS . "price" . DS . "includes" . DS . "moved_price.php";
 
 
 class Price implements IShortcode, IParkingmanagement
@@ -57,6 +59,36 @@ class Price implements IShortcode, IParkingmanagement
 			Logger::error("price.shortcode", Logger::reason($e));
 			return '';
 		}
+	}
+
+	/**
+	 * What the forms ask for: the price of a stay and, when the car park doesn't take its bookings
+	 * here, `parking`, which says what to do instead. The price is then the one that
+	 * parkingofficiel.fr asks, without the paid options of this website, which it doesn't sell.
+	 */
+	public function answer(WP_REST_Request $request): array
+	{
+		$site_id = $this->getData($request, 'site_id');
+		$site = !empty($site_id) ? Site::find($site_id) : Site::defaultSite();
+		$parking = $site === null ? null : MovedParking::of(Order::resolveLegacySiteID($site)->value);
+		if ($parking === null || $parking->isOpen())
+			return $this->getPrice($request);
+		$type_id = VehicleType::fromSubmitted($this->getData($request, 'type_id'));
+		$parking_type = $this->resolveParkingType($request, $site, $type_id);
+		$stay = [
+			'depart' => str_replace('T', ' ', (string)$this->getData($request, 'depart')),
+			'retour' => str_replace('T', ' ', (string)$this->getData($request, 'retour')),
+			'type_id' => $type_id->value,
+			'parking_type' => $parking_type->value,
+			'nb_pax' => $parking_type === ParkingType::VALET ? 0 : (int)$this->getData($request, 'nb_pax'),
+		];
+		if (!$parking->hasMoved())
+			$price = $this->getPrice($request);
+		elseif (SupabasePrice::localTime($stay['depart']) === null || SupabasePrice::localTime($stay['retour']) === null)
+			$price = [];
+		else
+			$price = MovedPrice::answer($site, $type_id, $parking_type, $stay['depart'], $stay['retour'], $stay['nb_pax']);
+		return $price + ['parking' => $parking->forForm($site, $stay)];
 	}
 
 	/**
@@ -381,7 +413,8 @@ class Price implements IShortcode, IParkingmanagement
 		$price = [];
 		$today = current_time('Y-m-d');
 		foreach (Site::activeOnly() as $id => $site) {
-			$tariffs = TariffGrid::onDate($site, $today);
+			$tariffs = MovedParking::shown(Order::resolveLegacySiteID($site)->value)->hasMoved()
+				? MovedPrice::table($site, $today)['tariffs'] : TariffGrid::onDate($site, $today);
 			foreach ($site['vehicle_types'] ?? [] as $vehicleKey => $enabled) {
 				if ($enabled !== '1') {
 					continue;

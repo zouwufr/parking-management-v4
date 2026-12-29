@@ -2,6 +2,7 @@
 
 namespace ParkingManagement\API;
 
+use Booking\WebsiteVersion;
 use Exception;
 use ParkingManagement\Logger;
 use ParkingManagement\Price;
@@ -78,7 +79,8 @@ class PriceAPI extends API
 			$pm = getParkingManagementInstance();
 			$price = new Price($pm);
 			if ($request->has_param('depart') && $request->has_param('retour')) {
-				$data = $price->getPrice($request);
+				$data = $price->answer($request);
+				WebsiteVersion::tell();
 			} else{
 				$data = $price->allSitesTariffs();
 			}

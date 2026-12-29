@@ -131,6 +131,7 @@ namespace {
 	foreach (glob(__DIR__ . '/../modules/booking/types/*.php') as $file) {
 		require_once $file;
 	}
+	eval('namespace Booking; class MovedParking { public string $state = ""; public bool $table = false; public static function of(): self { return new self(); } public function isOpen(): bool { return true; } public function isBlocked(): bool { return false; } }');
 	require __DIR__ . '/../modules/booking/includes/order_link.php';
 	require __DIR__ . '/../modules/booking/includes/order.php';
 
@@ -183,11 +184,11 @@ namespace {
 
 	$paid = $book();
 	$before = $conn->counters;
-	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE);
-	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE);
+	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE, 'pi_1');
+	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE, 'pi_1');
 	$check('a payment keeps the number', [$number($paid), $conn->counters], ['ORY20261226009', $before]);
 	$conn->orders[$paid]['facture_id'] = 'ORY000016369';
-	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE);
+	(new Order())->update_payment($paid, '2026-12-26 10:00:00', 45, PaymentID::STRIPE, 'pi_1');
 	$check('an old number is kept', $number($paid), 'ORY000016369');
 
 	// The first number of the day, taken by two sites at the same moment

@@ -130,7 +130,7 @@ class SupabasePrice
 		}
 	}
 
-	private static function client(): ?SupabaseClient
+	public static function client(): ?SupabaseClient
 	{
 		$config = getParkingManagementInstance()->prop('supabase');
 		$url = trim((string)($config['url'] ?? ''));
@@ -153,7 +153,7 @@ class SupabasePrice
 	}
 
 	/** The form sends local dates without a time zone; no time counts as midnight, as in Price. */
-	private static function localTime(string $date): ?string
+	public static function localTime(string $date): ?string
 	{
 		$date = trim($date);
 		$date = strlen($date) === 10 ? $date . ' 00:00' : $date;
@@ -162,7 +162,7 @@ class SupabasePrice
 	}
 
 	/** Whole euros stay integers, as everywhere else in the plugin. */
-	private static function amount(mixed $value): int|float
+	public static function amount(mixed $value): int|float
 	{
 		$value = round((float)$value, 2);
 		return $value == (int)$value ? (int)$value : $value;

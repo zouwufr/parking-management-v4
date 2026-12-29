@@ -2,6 +2,7 @@
 
 namespace ParkingManagement\database;
 
+use mysqli;
 use ParkingManagement\Logger;
 use wpdb;
 
@@ -67,6 +68,12 @@ class database {
 	public static function lockName(string $subject): string
 	{
 		return 'pkmgmt_' . substr(hash('sha256', $subject), 0, 40);
+	}
+
+	/** MySQL's number of the last failure: of the query, or of the connection when there is none. */
+	public static function errno(wpdb $conn): int
+	{
+		return $conn->dbh instanceof mysqli ? mysqli_errno($conn->dbh) : mysqli_connect_errno();
 	}
 
 	public static function getError(): array

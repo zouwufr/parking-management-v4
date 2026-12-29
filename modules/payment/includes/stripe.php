@@ -82,7 +82,7 @@ class Stripe implements IPayment
 			}
 			if ($session->status === 'complete') {
 				if ($session->payment_status === 'paid')
-					self::recordPayment($session, $order_id);
+					self::recordPayment($stripe, $session, $order_id);
 				return str_replace('{CHECKOUT_SESSION_ID}', $session->id, $session->success_url);
 			}
 			if ($session->status === 'open')
@@ -129,7 +129,7 @@ class Stripe implements IPayment
 			]);
 			if ($session->payment_status != 'paid')
 				return false;
-			self::recordPayment($session, (int)$order_id);
+			self::recordPayment($stripe, $session, (int)$order_id);
 			$paid_amount = (float)$amount;
 			return true;
 		} catch (Exception|ApiErrorException $e) {
@@ -151,10 +151,33 @@ class Stripe implements IPayment
 	/**
 	 * @throws Exception
 	 */
-	private static function recordPayment(object $session, int $order_id): void
+	private static function recordPayment(StripeClient $stripe, object $session, int $order_id): void
 	{
 		// Normally recorded within seconds. An older link that comes back was paid before its session expired
-		(new Order())->update_payment($order_id, date('Y-m-d H:i:s', min(time(), $session->expires_at)), $session->amount_total / 100, PaymentID::STRIPE);
+		(new Order())->update_payment($order_id, date('Y-m-d H:i:s', min(time(), $session->expires_at)), $session->amount_total / 100, PaymentID::STRIPE, self::paymentKey($session),
+			static fn(): string => self::paidAt($stripe, $session));
+	}
+
+	/** Number of the payment, the same for its notification and its return page. */
+	public static function paymentKey(object $session): string
+	{
+		return (string)($session->payment_intent ?: $session->id);
+	}
+
+	/**
+	 * Date of a payment, the same each time Stripe announces it. Asked for only once a car park has
+	 * moved, or is moving: it says whether the payment was made before.
+	 */
+	public static function paidAt(StripeClient $stripe, object $session): string
+	{
+		$date = $session->created;
+		try {
+			if (!empty($session->payment_intent))
+				$date = $stripe->paymentIntents->retrieve($session->payment_intent)->created;
+		} catch (ApiErrorException $e) {
+			Logger::warning('stripe.paidAt', Logger::reason($e));
+		}
+		return date('Y-m-d H:i:s', $date);
 	}
 
 	private static function secretKey(array $config): string

@@ -2,8 +2,14 @@
 
 namespace ParkingManagement\Admin;
 
+use Booking\LatePayment;
+use Booking\MovedParking;
+use Booking\Order;
+use Booking\Site;
 use Booking\SupabaseSync;
 use Booking\Terminal;
+use Booking\WebsiteVersion;
+use ParkingManagement\database\database;
 use ParkingManagement\Html;
 use ParkingManagement\Logger;
 use ParkingManagement\ParkingManagement;
@@ -491,7 +497,43 @@ class Pages
 		$contents[] = self::_field($fieldPrefix . '-user', 'database_field', "{$fieldPrefix}[user]", esc_html__('Username', 'parking-management'), $database['user'] ?? '');
 		$contents[] = self::_field_password($fieldPrefix . '-password', 'database_field', "{$fieldPrefix}[password]", esc_html__('Password', 'parking-management'), $database['password'] ?? '');
 		$contents[] = '</div>';
+		$contents[] = self::moves();
 		echo self::_fieldset('Database', ...$contents);
+	}
+
+	/**
+	 * Whether this website will know when a car park moves to parkingofficiel.fr. Nothing is written
+	 * to find out: neither a payment, nor the version that parkineo waits for before a move.
+	 */
+	private static function moves(): string
+	{
+		$conn = database::connect();
+		$check = static function (string $ready, ?int $error): string {
+			[$color, $text] = match (true) {
+				$error === null => ['success', $ready],
+				$error === MovedParking::NO_TABLE => ['warning', esc_html__('its table does not exist yet.', 'parking-management')],
+				in_array($error, MovedParking::REFUSED, true) => ['danger', sprintf(esc_html__('refused: the database login has no right for it (MySQL error %d).', 'parking-management'), $error)],
+				default => ['danger', sprintf(esc_html__('impossible for now (MySQL error %d).', 'parking-management'), $error)],
+			};
+			return '<strong class="text-' . $color . '">' . $text . '</strong>';
+		};
+		$read = $conn ? MovedParking::error($conn) : 0;
+		$contents = ['<p>' . esc_html__('Moving a car park to parkingofficiel.fr', 'parking-management') . '</p>', '<ul class="pkmgmt-moves">',
+			'<li>' . esc_html__('Reading where each car park is booked:', 'parking-management') . ' ' . $check(esc_html__('works.', 'parking-management'), $read)
+				. ($read === null || $read === MovedParking::NO_TABLE ? '' : ' <strong class="text-danger">' . esc_html__('This website takes no booking as long as it can not read it.', 'parking-management') . '</strong>') . '</li>',
+			'<li>' . esc_html__('Passing on a payment that arrives after a move:', 'parking-management') . ' ' . $check(esc_html__('works.', 'parking-management'), $conn ? LatePayment::error($conn) : 0) . '</li>',
+			'<li>' . esc_html__('Telling parkineo the version of this website:', 'parking-management') . ' ' . $check(esc_html__('works.', 'parking-management'), $conn ? WebsiteVersion::error($conn) : 0) . '</li>'];
+		foreach (Site::activeOnly() as $site) {
+			$state = MovedParking::shown(Order::resolveLegacySiteID($site)->value)->state;
+			$contents[] = '<li>' . esc_html($site['name'] ?? '') . ': ' . match ($state) {
+				'' => esc_html__('booked on this website.', 'parking-management'),
+				'deplace' => esc_html__('booked on parkingofficiel.fr. This website shows its prices and a button.', 'parking-management'),
+				'inconnu' => esc_html__('not known, no booking is taken.', 'parking-management'),
+				default => esc_html__('being moved, no booking is taken for a few minutes.', 'parking-management'),
+			} . '</li>';
+		}
+		$contents[] = '</ul>';
+		return Html::_div(['class' => 'database_field'], ...$contents);
 	}
 
 	public static function supabase_box($supabase, $box): void

@@ -3,6 +3,7 @@
 namespace ParkingManagement\API;
 
 use Booking\Site;
+use Booking\WebsiteVersion;
 use ParkingManagement\DatesRange;
 use ParkingManagement\Logger;
 use WP_Error;
@@ -47,6 +48,8 @@ class BookedAPI extends API
 	 */
 	public function get_items($request): WP_REST_Response|WP_Error
 	{
+		// Each form asks for these days when it opens, also when its page comes from a cache
+		WebsiteVersion::tell();
 		$site_id = $request->get_param('site_id');
 		$site = !empty($site_id) ? Site::find($site_id) : Site::defaultSite();
 		if ($site === null)

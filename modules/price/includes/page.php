@@ -2,9 +2,12 @@
 
 namespace Price;
 
+use Booking\MovedParking;
+use Booking\Order;
 use Booking\Site;
 use ParkingManagement\Html;
 use ParkingManagement\interfaces\IParkingmanagement;
+use ParkingManagement\MovedPrice;
 use ParkingManagement\ParkingManagement;
 use ParkingManagement\TariffGrid;
 
@@ -50,7 +53,8 @@ class Page implements IParkingmanagement
 		$columns = [];
 		$today = current_time('Y-m-d');
 		foreach ($this->sites as $site) {
-			$tariffs = TariffGrid::onDate($site, $today);
+			$moved = self::hasMoved($site);
+			$tariffs = $moved ? MovedPrice::table($site, $today)['tariffs'] : TariffGrid::onDate($site, $today);
 			foreach ($parkingTypes as $parkingKey => $typeLabel) {
 				if (($site['type'][$parkingKey] ?? '0') !== '1') {
 					continue;
@@ -63,12 +67,18 @@ class Page implements IParkingmanagement
 					'name' => $site['name'] ?? '',
 					'type' => $typeLabel,
 					'tariff' => $tariff,
-					'high_season' => $site['high_season']['price'] ?? 0,
+					'high_season' => $moved ? 0 : $site['high_season']['price'] ?? 0, // parkingofficiel.fr has no such fee
 					'color' => !empty($site['color']) ? $site['color'] : self::siteColor($site['name'] ?? ''),
 				];
 			}
 		}
 		return $columns;
+	}
+
+	/** Booked on parkingofficiel.fr: its prices are shown, and the paid options that it sells. */
+	private static function hasMoved(array $site): bool
+	{
+		return MovedParking::shown(Order::resolveLegacySiteID($site)->value)->hasMoved();
 	}
 
 	private function elem(array $columns): string
@@ -133,7 +143,15 @@ class Page implements IParkingmanagement
 			if (Site::isValetOnly($site)) {
 				unset($options['shuttle']);
 			}
+			$sold = [];
+			if (self::hasMoved($site)) {
+				unset($options['ev_charging'], $options['keep_keys'], $options['cancellation_insurance']);
+				$sold = MovedPrice::table($site, current_time('Y-m-d'))['options'];
+			}
 			$list = $this->optionsList($options);
+			foreach ($sold as $option)
+				$list[] = Html::_li(array('class' => 'list-group-item'), esc_html($option['name']) . ' <strong>' . esc_html($option['price']) . ' €</strong>'
+					. ($option['per_day'] ? ' ' . esc_html__('per day', 'parking-management') : ''));
 			if (empty($list)) {
 				continue;
 			}

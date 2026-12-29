@@ -151,9 +151,11 @@ document.addEventListener('DOMContentLoaded', function () {
 				console.error("get price", e, f, g);
 			},
 			success: function (data) {
+				// Booked on parkingofficiel.fr: its price can have cents, and can be missing
+				const moved = data.parking && data.parking.state === 'moved';
 				if (data.toolong === 0) {
-					if (data.complet === 0) {
-						const total = parseInt(!isNaN(parseFloat(data.total)) ? data.total : '0');
+					if (data.complet === 0 && !(moved && data.total <= 0)) {
+						const total = moved && !Number.isInteger(data.total) ? data.total.toFixed(2).replace('.', ',') : parseInt(!isNaN(parseFloat(data.total)) ? data.total : '0');
 						$('#submit').html(
 							'<i class="fa fa-jet-fighter"></i> ' +
 							translate('reservation-for', external_object.locale)

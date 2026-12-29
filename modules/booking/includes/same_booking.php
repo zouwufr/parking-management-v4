@@ -68,9 +68,10 @@ class SameBooking
 	 * Looks for the same booking among the last orders of this browser: first with the same hours,
 	 * then the last one.
 	 *
+	 * @param bool $open whether the car park still takes its bookings here: the price counts only then
 	 * @throws Exception
 	 */
-	public function find(Order $order): void
+	public function find(Order $order, bool $open = true): void
 	{
 		$found = null;
 		foreach (RecentOrders::ofThisBrowser() as $order_id => $known) {
@@ -88,9 +89,9 @@ class SameBooking
 		if ($found === null)
 			return;
 		[$this->order_id, [$form, $written], $row] = $found;
-		$this->waiting = Order::isWaiting($row) && $written === $order->written($this->order_id);
+		$this->waiting = Order::isWaiting($row) && (!$open || $written === $order->written($this->order_id));
 		$this->on_hold = (int)$row['annulation'] !== 0;
-		$this->changed = $form !== self::form() || ($this->waiting && $order->total() !== round((float)$row['total'], 2));
+		$this->changed = $form !== self::form() || ($open && $this->waiting && $order->total() !== round((float)$row['total'], 2));
 	}
 
 	/** Order of the same customer, car, car park and hours made by another browser, 0 when there is none. */

@@ -211,7 +211,13 @@ class Form
 					array_flip(array_merge(['keep_keys'], self::CHECKBOX_OPTION_KEYS))
 				),
 			);
+			// Known from the start for a car park that has moved. The other states are too short for a
+			// page kept in a cache, and come with the price.
+			$parking = MovedParking::shown(Order::resolveLegacySiteID($site)->value);
+			if ($parking->hasMoved())
+				$sites[$id]['parking'] = $parking->forForm($site);
 		}
+		WebsiteVersion::tell();
 		$terminals = array();
 		foreach (Airport::cases() as $airport) {
 			$terminals[strtolower($airport->name)] = Terminal::forAirport($airport);
