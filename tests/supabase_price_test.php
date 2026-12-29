@@ -24,6 +24,7 @@ namespace {
 	require __DIR__ . '/../modules/booking/types/vehicle_type.php';
 	require __DIR__ . '/../modules/booking/includes/supabase_client.php';
 	require __DIR__ . '/../modules/booking/includes/supabase_sync.php';
+	require __DIR__ . '/../modules/price/includes/option_lines.php';
 	require __DIR__ . '/../modules/price/includes/supabase_price.php';
 
 	use Booking\ParkingType;
@@ -82,7 +83,7 @@ namespace {
 	$check('compare: same total, other parking price', Logger::$lines, ['warning price.supabase.difference']);
 
 	$client = new FakeClient($answer(49, 59));
-	$check('supabase: its price charged', $run('supabase', $client, $same + ['nb_jour' => 3]), ['total_reel' => 49, 'total' => 59, 'nb_jour' => 3]);
+	$check('supabase: its price charged', $run('supabase', $client, $same + ['nb_jour' => 3]), ['total_reel' => 49, 'total' => 59, 'nb_jour' => 3, 'options' => []]);
 	$check('request sent', $client->rpc, [['calculate_booking_price', [
 		'p_site_id' => "site-$n", 'p_slot_type_id' => 'slot-1', 'p_vehicle_category' => 'car',
 		'p_departure_at' => '2027-01-07T10:00:00+01:00', 'p_return_at' => '2027-01-09T22:30:00+01:00',

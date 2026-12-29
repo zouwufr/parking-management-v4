@@ -130,7 +130,7 @@ namespace {
 	foreach (['parkineo', 'compare', 'supabase'] as $source) {
 		// Its own id: Supabase quotes are kept per site for the whole request.
 		$site = ['id' => "x-$source", 'supabase_site_id' => 'site-x', 'price_source' => $source, 'type' => ['ext' => '1', 'int' => '1', 'valet' => '0'], 'high_season' => ['price' => '0'],
-			'form' => ['options' => ['holiday' => $option, 'shuttle' => $option, 'cancellation_insurance' => $option, 'night_extra_charge' => $option + ['start' => '21:00', 'end' => '07:00']]]];
+			'form' => ['options' => ['holiday' => $option, 'shuttle' => $option, 'cancellation_insurance' => $option + ['label' => 'For %s'], 'night_extra_charge' => $option + ['start' => '21:00', 'end' => '07:00']]]];
 
 		$check("$source: indoor motorcycle refused", $quote($motorcycle, $indoor), []);
 		$check("$source: reason logged", Logger::$lines, ['price.getPrice.tariff: tariff gives a 0 parking price']);

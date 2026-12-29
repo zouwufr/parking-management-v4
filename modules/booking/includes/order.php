@@ -11,6 +11,7 @@ use ParkingManagement\Booked;
 use ParkingManagement\database\database;
 use ParkingManagement\DatesRange;
 use ParkingManagement\Logger;
+use ParkingManagement\OptionLines;
 use ParkingManagement\ParkingManagement;
 use ParkingManagement\PaymentID;
 use ParkingManagement\Price;
@@ -229,6 +230,12 @@ class Order
 		if (database::hasColumn($this->conn, 'tbl_commande', 'detail_prix')) {
 			$fields['detail_prix'] = serialize($this->price);
 		}
+		// Same, by parkineo sql/02-commande-options.sql
+		if (database::hasColumn($this->conn, 'tbl_commande', 'options')) {
+			$options = OptionLines::of($this->price);
+			$fields['options'] = $options === null ? null : serialize($options);
+			$fields['assurance_annulation'] = (int)in_array('cancellation_insurance', array_column($options ?? [], 'code'), true);
+		}
 		return $fields;
 	}
 
@@ -278,10 +285,10 @@ class Order
 	private function change(int $order_id, array $order): bool
 	{
 		$changed = $this->withFreeSecond(['annulation' => 0] + $order, fn(array $order) => $this->conn->query($this->conn->prepare(
-			"UPDATE `tbl_commande` SET " . implode(', ', array_map(static fn(string $column): string => "`$column` = %s", array_keys($order))) . "
+			"UPDATE `tbl_commande` SET " . implode(', ', array_map(static fn(string $column): string => "`$column` = " . ($order[$column] === null ? 'NULL' : '%s'), array_keys($order))) . "
 			WHERE `id_commande` = %d AND `annulation` IN (0, %d) AND `status` < %d AND `paye` = 0 AND `paiement_id` = 0
 				AND CONCAT(`depart`, ' ', `depart_heure`) > %s",
-			[...array_values($order), $order_id, self::ON_HOLD, OrderStatus::PAID->value, date('Y-m-d H:i:s')]
+			[...array_values(array_filter($order, static fn(mixed $value): bool => $value !== null)), $order_id, self::ON_HOLD, OrderStatus::PAID->value, date('Y-m-d H:i:s')]
 		)));
 		if ($changed === false) {
 			Logger::error("order.change", ['message' => Logger::reason($this->conn), 'order_id' => $order_id]);
@@ -303,7 +310,8 @@ class Order
 		    , `grille_tarifaire`, `tva`
 		    , `tva_transport`, `coupon_id`, `recherche`, `status`, `annulation`
 		    , `nb_retard`
-		    , `ip`, `host`, `referer` FROM `tbl_commande` WHERE `id_commande` = %d';
+		    , `ip`, `host`, `referer`' . (database::hasColumn($this->conn, 'tbl_commande', 'options') ? ', `options`, `assurance_annulation`' : '') . '
+		    FROM `tbl_commande` WHERE `id_commande` = %d';
 		$result = $this->conn->get_row($this->conn->prepare($query, [$order_id]), ARRAY_A);
 		if ($result === null) {
 			throw new Exception("Order not found with id: " . $order_id);
@@ -323,13 +331,17 @@ class Order
 
 	/**
 	 * Checksum of an order and its vehicle as they are now, to know later whether somebody else
-	 * changed them. Not of `annulation`, which the pages of the payment change.
+	 * changed them. Not of `annulation`, which the pages of the payment change, nor of the options
+	 * of an order that has none written: 5.8.1 didn't read them.
 	 *
 	 * @throws Exception
 	 */
 	public function written(int $order_id): string
 	{
-		return hash_hmac('sha256', serialize([array_diff_key($this->read($order_id), ['annulation' => 0]), (new Vehicle())->details($order_id)]), wp_salt());
+		$order = array_diff_key($this->read($order_id), ['annulation' => 0]);
+		if (!isset($order['options']))
+			unset($order['options'], $order['assurance_annulation']);
+		return hash_hmac('sha256', serialize([$order, (new Vehicle())->details($order_id)]), wp_salt());
 	}
 
 	/** Live orders of a customer in this car park with the hours of the form. */
