@@ -26,13 +26,18 @@ class Form
 	 */
 	public static function submitted(): array
 	{
-		$address = array_filter(
+		return wp_unslash(array_merge(self::address(), $_POST));
+	}
+
+	/** The stay that an address gives: the fields of the price, when they look like it. */
+	public static function address(): array
+	{
+		return array_filter(
 			array_intersect_key($_GET, array_flip(Price::FIELDS)),
 			static fn(mixed $value, string $name): bool => is_string($value)
 				&& ($name === 'site_id' ? Site::find($value) !== null : preg_match('#^[0-9T :/-]{0,30}$#', $value) === 1),
 			ARRAY_FILTER_USE_BOTH
 		);
-		return wp_unslash(array_merge($address, $_POST));
 	}
 
 	private static function _radio_parking_type_field($div_class, $id, $name, array $elements, $value): string

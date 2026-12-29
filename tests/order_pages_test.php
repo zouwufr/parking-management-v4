@@ -24,10 +24,12 @@ namespace ParkingManagement {
 	}
 	class Html { public static function __callStatic(string $tag, array $args): string { return "<$tag>"; } }
 	class DatesRange { public static function convertDate(string $date): string { return $date; } }
-	class Booked { public static function is(): bool { return false; } }
+	class Booked { public static function is(string $day): bool { return in_array($day, $GLOBALS['full'] ?? [], true); } }
 	class Price
 	{
-		public function getPrice(): array { return ['total' => 45, 'nb_jour' => 3]; }
+		public const FIELDS = ['site_id', 'depart', 'retour', 'type_id', 'parking_type', 'nb_pax', 'keep_keys', 'ev_charging', 'cancellation_insurance'];
+
+		public function getPrice(array $data): array { return ($GLOBALS['price'] ?? null) ? $GLOBALS['price']($data) : ['total' => 45, 'nb_jour' => 3]; }
 		public function usedPassengers(): int { return 1; }
 		public function usedLegacyGrid(): array { return []; }
 	}
@@ -38,6 +40,7 @@ namespace ParkingManagement\database {
 	{
 		public static function connect(): object { return $GLOBALS['wpdb']; }
 		public static function hasColumn(): bool { return true; }
+		public static function lockName(string $subject): string { return 'pkmgmt_' . sha1($subject); }
 	}
 }
 
@@ -56,6 +59,17 @@ namespace Aws\Sns {
 	class SnsClient { public function publish(): array { $GLOBALS['sent'][] = 'SMS'; return []; } }
 }
 
+namespace Stripe\Exception {
+	class ApiErrorException extends \Exception
+	{
+		public function __construct(private string $stripe_code = '') { parent::__construct('refused by Stripe'); }
+		public function getStripeCode(): string { return $this->stripe_code; }
+		public function getHttpStatus(): int { return 400; }
+		public function getRequestId(): string { return 'req_1'; }
+		public function getError(): ?object { return null; }
+	}
+}
+
 namespace Stripe {
 	class Stripe { public static function setApiKey(): void {} }
 	class Customer { public string $id = 'cus_1'; }
@@ -69,12 +83,32 @@ namespace Stripe {
 			$this->checkout = (object)['sessions' => new class {
 				public function create(array $args): object
 				{
+					if ($GLOBALS['no_page'] ?? false)
+						throw new Exception\ApiErrorException('api_error');
 					$id = 'cs_live_' . (count($GLOBALS['sessions']) + 1);
 					return $GLOBALS['sessions'][$id] = (object)['id' => $id, 'url' => "https://checkout.example/$id", 'metadata' => $args['metadata'],
-						'success_url' => $args['success_url'], 'cancel_url' => $args['cancel_url'], 'amount_total' => $args['line_items'][0]['price_data']['unit_amount'],
-						'payment_status' => 'unpaid', 'created' => time(), 'expires_at' => time() + 86400];
+						'success_url' => $args['success_url'], 'cancel_url' => $args['cancel_url'], 'amount_total' => (int)$args['line_items'][0]['price_data']['unit_amount'],
+						'payment_status' => 'unpaid', 'status' => 'open', 'created' => time(), 'expires_at' => time() + 86400];
 				}
-				public function retrieve(string $id): object { return $GLOBALS['sessions'][$id] ?? throw new \Exception("no such session"); }
+				/** Called just before the answer: what happens at Stripe at that moment. */
+				private function answer(string $id): object
+				{
+					$session = $GLOBALS['sessions'][$id] ?? throw new Exception\ApiErrorException('resource_missing');
+					if ($meanwhile = $GLOBALS['at_stripe'] ?? null)
+						$meanwhile($session);
+					if ($session->payment_status === 'paid')
+						$session->status = 'complete';
+					return $session;
+				}
+				public function retrieve(string $id): object { return clone $this->answer($id); }
+				public function expire(string $id): object
+				{
+					$session = $this->answer($id);
+					if ($session->status !== 'open')
+						throw new Exception\ApiErrorException();
+					$session->status = 'expired';
+					return clone $session;
+				}
 			}];
 		}
 	}
@@ -100,6 +134,8 @@ namespace Payplug {
 		public static function create(array $args): object
 		{
 			$GLOBALS['payplug'] = $args;
+			if ($GLOBALS['no_page'] ?? false)
+				throw new \Exception('no answer');
 			return (object)['hosted_payment' => (object)['payment_url' => 'https://payplug.example/1']];
 		}
 	}
@@ -150,7 +186,7 @@ namespace {
 			try {
 				return $this->pdo->exec($this->sql($sql));
 			} catch (PDOException $e) {
-				$this->last_error = $e->getMessage();
+				$this->last_error = str_replace('UNIQUE constraint failed', 'Duplicate entry', $e->getMessage());
 				return false;
 			}
 		}
@@ -160,6 +196,8 @@ namespace {
 			return $this->pdo->query($this->sql($sql))->fetch(PDO::FETCH_ASSOC) ?: null;
 		}
 
+		public function get_results(string $sql, string $output = ''): array { return $this->pdo->query($this->sql($sql))->fetchAll(PDO::FETCH_ASSOC); }
+		public function get_col(string $sql): array { return $this->pdo->query($this->sql($sql))->fetchAll(PDO::FETCH_COLUMN); }
 		public function get_var(string $sql): mixed { return $this->pdo->query($this->sql($sql))->fetchColumn(); }
 
 		public function insert(string $table, array $row): int|false
@@ -191,7 +229,10 @@ namespace {
 	function wp_json_encode(mixed $data, int $flags = 0): string { return json_encode($data, $flags); }
 	function sanitize_text_field(string $text): string { return trim($text); }
 	function sansAccent(string $text): string { return $text; }
+	function wp_unslash(mixed $value): mixed { return is_array($value) ? array_map('wp_unslash', $value) : (is_string($value) ? stripslashes($value) : $value); }
 	function latin1Text(mixed $text): mixed { return $text; }
+	function generatePassword(): string { return 'x'; }
+	function slug(string $text): string { return $text; }
 	function home_url(): string { return $GLOBALS['home']; }
 	function wp_salt(): string { return 'the key of this site'; }
 	function wp_parse_url(string $url, int $part): mixed { return parse_url($url, $part); }
@@ -212,20 +253,23 @@ namespace {
 		$last = 0;
 		$wpdb->pdo->sqliteCreateFunction('LAST_INSERT_ID', function (int ...$n) use (&$last): int { return $last = $n[0] ?? $last; });
 		$wpdb->pdo->sqliteCreateFunction('REGEXP', fn(string $pattern, string $text): int => preg_match("/$pattern/", $text));
+		$wpdb->pdo->sqliteCreateFunction('GET_LOCK', function (string $name) { $GLOBALS['locks'][] = $name; return $GLOBALS['lock'] ?? 1; });
+		$wpdb->pdo->sqliteCreateFunction('RELEASE_LOCK', function (string $name) { $GLOBALS['unlocked'][] = $name; return 1; });
 		$wpdb->pdo->sqliteCreateFunction('CONCAT', fn(...$parts): string => implode('', $parts));
-		$order = "resauuid,site_id,parking_id,date,membre_id,telephone,facturation,depart,depart_heure,arrivee,arrivee_heure,nb_jour,nb_jour_offert,nb_personne,destination_id,terminal,remarque,total REAL,grille_tarifaire,tva,tva_transport,coupon_id,recherche,nb_retard,ip,host,referer,detail_prix,source,
+		$order = "resauuid,site_id INTEGER,parking_id,date,membre_id INTEGER,telephone,facturation,depart,depart_heure,arrivee,arrivee_heure,nb_jour,nb_jour_offert,nb_personne,destination_id,terminal,remarque,total REAL,grille_tarifaire,tva,tva_transport,coupon_id,recherche,nb_retard,ip,host,referer,detail_prix,source,
 			facture_id DEFAULT 'NUL000000000',paye REAL DEFAULT 0,date_paiement DEFAULT '1970-01-01 00:00:00',paiement_id INTEGER DEFAULT 0,status INTEGER DEFAULT 0,annulation INTEGER DEFAULT 0";
 		foreach ([
 			"tbl_commande(id_commande INTEGER PRIMARY KEY,$order)",
-			'tbl_membre(id_membre INTEGER PRIMARY KEY,status,date,email,nom,prenom,code_postal,ville,pays,tel_fixe,tel_port)',
+			'tbl_membre(id_membre INTEGER PRIMARY KEY,status,date,email,nom,prenom,code_postal,ville,pays,tel_fixe,tel_port,password,tva,url,afficher)',
 			'tbl_vehicule(id_vehicule INTEGER PRIMARY KEY,commande_id INTEGER,type_id,parking_type,options,marque,modele,immatriculation,nb_personne,tarif,commentaire,status)',
 			'tbl_compteur_facture(prefixe PRIMARY KEY,dernier INTEGER)',
 			'wp_options(option_name UNIQUE,option_value,autoload)',
 		] as $table) {
 			$wpdb->pdo->exec("CREATE TABLE $table");
 		}
+		$wpdb->pdo->exec('CREATE UNIQUE INDEX command_uniq ON tbl_commande (membre_id,depart,depart_heure,arrivee,arrivee_heure)');
 		$wpdb->pdo->exec("INSERT INTO tbl_membre (id_membre,email,nom,prenom,code_postal) VALUES (3,'client@example.com','Client','Test','75001')");
 	}
 
-	require __DIR__ . '/order_pages_cases.php';
+	require __DIR__ . '/' . ($cases ?? 'order_pages_cases.php');
 }

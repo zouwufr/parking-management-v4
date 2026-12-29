@@ -6,7 +6,6 @@ use Booking\Member;
 use Booking\Order;
 use Booking\OrderLink;
 use Exception;
-use JetBrains\PhpStorm\NoReturn;
 use ParkingManagement\API\PayplugAPI;
 use ParkingManagement\interfaces\IPayment;
 use ParkingManagement\Logger;
@@ -44,8 +43,10 @@ class Payplug implements IPayment
 		return Page::form($this->amount, $this->payment_url);
 	}
 
-	#[NoReturn] public function redirect(): void
+	public function redirect(): void
 	{
+		if ($this->payment_url === '')
+			return;
 		wp_redirect($this->payment_url);
 		exit(0);
 	}

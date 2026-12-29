@@ -6,7 +6,6 @@ use Booking\Order;
 use Booking\OrderLink;
 use Booking\Site;
 use Exception;
-use JetBrains\PhpStorm\NoReturn;
 use ParkingManagement\interfaces\IParkingmanagement;
 use ParkingManagement\interfaces\IPayment;
 use ParkingManagement\interfaces\IShortcode;
@@ -74,7 +73,8 @@ class Payment implements IShortcode, IParkingManagement
 		return $instance->pay();
 	}
 
-	#[NoReturn] public function redirect(): void
+	/** Sends the browser to the provider. Returns when the provider gives no page to pay on. */
+	public function redirect(): void
 	{
 		$instance = $this->getInstanceProvider();
 		$instance->redirect();
@@ -127,6 +127,24 @@ class Payment implements IShortcode, IParkingManagement
 		}
 		$this->setSite($site ?? Site::defaultSite() ?? []);
 		return $row;
+	}
+
+	/**
+	 * Before going on with an order: see Stripe::settledPage(). The other providers can't close a
+	 * page: what is paid there is recorded, and a difference with the order is logged.
+	 *
+	 * @throws Exception
+	 */
+	public function settledPage(bool $close): string
+	{
+		if (!$this->isEnabled() || $this->provider !== 'stripe')
+			return '';
+		try {
+			return Stripe::settledPage($this->config, $this->order_id, $close);
+		} catch (Exception $e) {
+			Logger::error('payment.settledPage', ['order_id' => $this->order_id, 'error' => Logger::reason($e)]);
+			throw new Exception(__('Your booking is saved, but its payment can not be checked for now. Please try again in a few minutes.', 'parking-management'));
+		}
 	}
 
 	/**

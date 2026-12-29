@@ -18,7 +18,11 @@ document.addEventListener('DOMContentLoaded', function () {
 		}));
 	}
 
+	// The answers can arrive in another order than the requests: only the last one counts
+	let lastPriceRequest = 0;
+
 	function getPrice() {
+		const request = ++lastPriceRequest;
 		if (
 			$('#depart').val().length === 0
 			|| $('#retour').val().length === 0
@@ -35,6 +39,8 @@ document.addEventListener('DOMContentLoaded', function () {
 				console.error("get price failed", f);
 			},
 			success: function (data) {
+				if (request !== lastPriceRequest)
+					return;
 				if (data.toolong === 0) {
 					if (data.complet === 0) {
 						const total = parseInt(!isNaN(parseFloat(data.total)) ? data.total : '0');
@@ -89,6 +95,22 @@ document.addEventListener('DOMContentLoaded', function () {
 			$spinner.appendTo('body');
 		}
 		$spinner.css('display', 'flex');
+	}
+
+	// Back from the payment, the browser can show this page as it was left, spinner included
+	window.addEventListener('pageshow', function (event) {
+		if (event.persisted)
+			$('#spinner-container').hide();
+	});
+
+	// The website recognises the browser that booked by this random number, for 24 hours: the same
+	// form sent again goes on with the same order. Made here because the page can come from a cache.
+	function markBrowser() {
+		const known = document.cookie.match(/(?:^|; )pkmgmt_browser=([0-9a-f]{32})(?:;|$)/);
+		const number = known ? known[1] : Array.from(crypto.getRandomValues(new Uint8Array(16)), function (byte) {
+			return byte.toString(16).padStart(2, '0');
+		}).join('');
+		document.cookie = 'pkmgmt_browser=' + number + '; path=/; max-age=86400; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
 	}
 
 	// Parking site: filters vehicle types / storage type / terminals to what the
@@ -377,6 +399,7 @@ document.addEventListener('DOMContentLoaded', function () {
 				);
 				dialogConfirm.dialog("open");
 			} else {
+				markBrowser();
 				showSpinner();
 				form.submit();
 			}
@@ -637,6 +660,7 @@ document.addEventListener('DOMContentLoaded', function () {
 	});
 	$('#confirmation').validate({
 		submitHandler: function (form) {
+			markBrowser();
 			showSpinner();
 			$.each($('#reservation').serializeArray(), function (i, field) {
 				$('<input>').attr({

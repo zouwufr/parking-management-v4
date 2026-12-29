@@ -12,7 +12,6 @@ use ParkingManagement\database\database;
 use ParkingManagement\DatesRange;
 use ParkingManagement\Logger;
 use ParkingManagement\ParkingManagement;
-use ParkingManagement\Payment;
 use ParkingManagement\PaymentID;
 use ParkingManagement\Price;
 use wpdb;
@@ -23,6 +22,8 @@ class Order
 	private int $site_id;
 	private array $data;
 	private ?array $site;
+	private ?Price $tariff = null;
+	private array $price = [];
 
 	private ParkingManagement $pm;
 
@@ -51,7 +52,7 @@ class Order
 		$pm = getParkingManagementInstance();
 		$this->pm = $pm;
 		$this->conn = database::connect();
-		$this->data = latin1Text($_POST);
+		$this->data = latin1Text(wp_unslash($_POST));
 		$site_id = $this->getData('site_id');
 		$this->site = !empty($site_id) ? Site::find($site_id) : Site::defaultSite();
 		if (empty($this->site)) {
@@ -69,58 +70,9 @@ class Order
 	{
 		if (!$member_id)
 			throw new Exception("order creation failed");
-		if ($order_id = $this->isExists($member_id))
-			return $order_id;
-		$billing = implode(" ", array(ucwords($this->getData('nom')), ucwords($this->getData('prenom')))) . "\n";
-		$billing .=
-			implode(
-				" ",
-				array(
-					ucwords(
-						$this->getData('code_postal')
-					),
-					ucwords(
-						$this->getData('ville')
-					)
-				)
-			);
-		$billing .= ',  ' . mb_strtoupper(self::PhoneCountry[$this->getData('pays')]['pays'], 'UTF-8');
-		$start_date = substr($this->getData('depart'), 0, 10);
-		$end_date = substr($this->getData('retour'), 0, 10);
-		if (Booked::is($start_date, $this->site)) {
-			Logger::info("order.create", "car park is full on " . DatesRange::convertDate($start_date));
-			throw new Exception(__("Car park is full on ", 'parking-management') . DatesRange::convertDate($start_date));
-		}
-		$start = DateTime::createFromFormat('Y-m-d', $start_date);
-		$end = DateTime::createFromFormat('Y-m-d', $end_date);
-		$start_hour = substr($this->getData('depart'), 11, 5);
-		$end_hour = substr($this->getData('retour'), 11, 5);
-		if (Booked::is($start_date, $this->site) || Booked::is($end_date, $this->site)) {
-			Logger::info("order.create", "car park is full");
-			return 0;
-		}
-
-		$search = implode(" ",
-			array(ucwords($this->getData('prenom')), ucwords($this->getData('nom')), ucwords($this->getData('email')),
-				str_replace('+', '00', $this->getData('tel_port'))
-			)
-		);
+		$this->refuseWhenFull();
 		$referer = parse_url($_SERVER['HTTP_REFERER']);
 		$referer_host = array_key_exists('host', $referer) ? $referer['host'] : NULL;
-		$priceInstance = new Price($this->pm);
-		$price = $priceInstance->getPrice($this->data);
-		if (!isset($price['total'], $price['nb_jour'])) {
-			// getPrice() returns [] (no 'total'/'nb_jour' keys) when no tariff grid
-			// covers these dates - parkineo's own tbl_remplissage grid is now the only
-			// source of pricing, with no plugin-side fallback to fall back to. Refuse
-			// the booking instead of inserting an order with a NULL total/nb_jour.
-			Logger::error("order.create", ['message' => 'no price available for this site/vehicle/parking type/dates']);
-			throw new Exception(__("Pricing is currently unavailable for these dates. Please contact us.", 'parking-management'));
-		}
-
-		$payment = new Payment($this->pm);
-		$payment->setSite($this->site);
-		$passengers = $priceInstance->usedPassengers();
 		$order = array(
 			'resauuid' => uniqid(),
 			'site_id' => $this->site_id,
@@ -131,52 +83,24 @@ class Order
 			// payment flows recover the plugin site from this column afterwards.
 			'parking_id' => $this->site_id,
 			'date' => date('Y-m-d H:i:s'),
-			'membre_id' => $member_id,
-			'telephone' => $this->formatPhone($this->getData('tel_port')),
-			'facturation' => $billing,
-			'depart' => $start->format('Y-m-d'),
-			'depart_heure' => $start_hour,
-			'arrivee' => $end->format('Y-m-d'),
-			'arrivee_heure' => $end_hour,
-			'nb_jour' => $price['nb_jour'],
 			'nb_jour_offert' => '0',
-			'nb_personne' => serialize(array(
-					'aller' => $passengers,
-					'retour' => $passengers
-				)
-			),
-			'destination_id' => !empty($this->getData('destination_id')) ? $this->getData('destination_id') : 0,
-			'terminal' => serialize($this->getData('terminal')),
 			'remarque' => '',
-			'total' => $price['total'],
-			// The tariff grid, not this order's price breakdown: the parkineo admin
-			// recalculates edited orders from this column. Empty makes it fall back
-			// to its own grid of the day instead of pricing the parking at 0.
-			'grille_tarifaire' => empty($grid = $priceInstance->usedLegacyGrid()) ? '' : serialize($grid),
 			'tva' => $this->site['tva'] ?? 20,
 			'tva_transport' => $this->site['tva_transport'] ?? 10,
 			'coupon_id' => 0,
-			'recherche' => sansAccent($search),
 			'status' => OrderStatus::CONFIRMED->value,
 			'nb_retard' => 0,
 			'ip' => $_SERVER['REMOTE_ADDR'],
 			'host' => $_SERVER['HTTP_USER_AGENT'],
 			'referer' => $referer_host
-		);
-		// Columns added by parkineo sql/03-commande-source-detail-prix.sql, only
-		// written once that migration has run on this booking database.
-		if (database::hasColumn($this->conn, 'tbl_commande', 'detail_prix')) {
-			$order['detail_prix'] = serialize($price);
-		}
+		) + $this->fields($member_id);
 		if (database::hasColumn($this->conn, 'tbl_commande', 'source')) {
 			$order['source'] = wp_parse_url(home_url(), PHP_URL_HOST);
 		}
-		$summary = array_intersect_key($order, array_flip(['site_id', 'membre_id', 'depart', 'depart_heure', 'arrivee', 'arrivee_heure', 'nb_jour', 'total']));
+		$summary = $this->summary($order);
 		Logger::info("order.create", $summary);
 
-		if ($this->conn->insert(
-			'tbl_commande',
-			$order) === false) {
+		if ($this->withFreeSecond($order, fn(array $order) => $this->conn->insert('tbl_commande', $order)) === false) {
 			Logger::error("order.create", ['message' => Logger::reason($this->conn)] + $summary);
 			if ( str_contains($this->conn->last_error, 'Duplicate entry')) {
 				throw new Exception(__("Order already exist", 'parking-management'));
@@ -191,21 +115,180 @@ class Order
 		}
 		Logger::info("order.create", ['id' => $id]);
 		OrderLink::allow($id);
-		// may be useless
-		$payment->setOrderId($id);
-		$order['remarque'] = sansAccent("Commande Parking " . $this->airport . " / Destination : " . $this->getData('destination') . " / Reference : " . $id);
-		$order['facture_id'] = $this->getBillID($id);
-		if ($this->conn->update(
-			'tbl_commande',
-			[
-				'remarque' => $order['remarque'],
-				'facture_id' => $order['facture_id']
-			],
-			['id_commande' => $id]
-		) === false)
-			Logger::error("order.create", ["message" => "error during order update with remarque and facture_id", "order_id" => $id, "facture_id" => $order['facture_id'], "error" => Logger::reason($this->conn)]);
+		$bill_id = $this->getBillID($id);
+		if ($this->conn->update('tbl_commande', ['remarque' => $this->remark($id), 'facture_id' => $bill_id], ['id_commande' => $id]) === false)
+			Logger::error("order.create", ["message" => "error during order update with remarque and facture_id", "order_id" => $id, "facture_id" => $bill_id, "error" => Logger::reason($this->conn)]);
 
 		return $id;
+	}
+
+	/**
+	 * Gives an order that still waits for its payment what the form asks for now, with its price
+	 * worked out again. It keeps its number, and is live again if it was on hold.
+	 *
+	 * @return bool false when it no longer waits: nothing is then changed
+	 * @throws Exception
+	 */
+	public function correct(int $order_id, string $member_id): bool
+	{
+		$order = ['remarque' => $this->remark($order_id)] + $this->fields($member_id);
+		$summary = $this->summary($order);
+		Logger::info("order.correct", ['order_id' => $order_id] + $summary);
+		return $this->change($order_id, $order);
+	}
+
+	/**
+	 * Goes on with an order as it is, live again if it was on hold.
+	 *
+	 * @return bool false when it no longer waits for its payment: nothing is then changed
+	 * @throws Exception
+	 */
+	public function resume(int $order_id): bool
+	{
+		return $this->change($order_id, []);
+	}
+
+	/**
+	 * Refuses what the form asks for when the car park is full or has no price, before anything
+	 * is changed. An order that is live has its place already, on the same days.
+	 *
+	 * @throws Exception
+	 */
+	public function check(int $order_id): void
+	{
+		$order = $this->read($order_id);
+		if ((int)$order['annulation'] !== 0 || [$order['depart'], $order['arrivee']] !== [substr($this->getData('depart'), 0, 10), substr($this->getData('retour'), 0, 10)])
+			$this->refuseWhenFull();
+		$this->total();
+	}
+
+	/**
+	 * Price of what the form asks for.
+	 *
+	 * @throws Exception
+	 */
+	public function total(): float
+	{
+		if ($this->tariff === null) {
+			$this->tariff = new Price($this->pm);
+			$this->price = $this->tariff->getPrice($this->data);
+		}
+		if (!isset($this->price['total'], $this->price['nb_jour'])) {
+			// getPrice() returns [] (no 'total'/'nb_jour' keys) when no tariff grid
+			// covers these dates - parkineo's own tbl_remplissage grid is now the only
+			// source of pricing, with no plugin-side fallback to fall back to. Refuse
+			// the booking instead of inserting an order with a NULL total/nb_jour.
+			Logger::error("order.create", ['message' => 'no price available for this site/vehicle/parking type/dates']);
+			throw new Exception(__("Pricing is currently unavailable for these dates. Please contact us.", 'parking-management'));
+		}
+		return round((float)$this->price['total'], 2);
+	}
+
+	/**
+	 * Columns that come from the form.
+	 *
+	 * @throws Exception
+	 */
+	private function fields(string $member_id): array
+	{
+		$this->total();
+		$billing = implode(" ", array(ucwords($this->getData('nom')), ucwords($this->getData('prenom')))) . "\n";
+		$billing .= implode(" ", array(ucwords($this->getData('code_postal')), ucwords($this->getData('ville'))));
+		$billing .= ',  ' . mb_strtoupper(self::PhoneCountry[$this->getData('pays')]['pays'], 'UTF-8');
+		$search = implode(" ",
+			array(ucwords($this->getData('prenom')), ucwords($this->getData('nom')), ucwords($this->getData('email')),
+				str_replace('+', '00', $this->getData('tel_port'))
+			)
+		);
+		$passengers = $this->tariff->usedPassengers();
+		$fields = array(
+			'membre_id' => $member_id,
+			'telephone' => $this->formatPhone($this->getData('tel_port')),
+			'facturation' => $billing,
+			'depart' => DateTime::createFromFormat('Y-m-d', substr($this->getData('depart'), 0, 10))->format('Y-m-d'),
+			'depart_heure' => substr($this->getData('depart'), 11, 5),
+			'arrivee' => DateTime::createFromFormat('Y-m-d', substr($this->getData('retour'), 0, 10))->format('Y-m-d'),
+			'arrivee_heure' => substr($this->getData('retour'), 11, 5),
+			'nb_jour' => $this->price['nb_jour'],
+			'nb_personne' => serialize(array(
+					'aller' => $passengers,
+					'retour' => $passengers
+				)
+			),
+			'destination_id' => !empty($this->getData('destination_id')) ? $this->getData('destination_id') : 0,
+			'terminal' => serialize($this->getData('terminal')),
+			'total' => $this->price['total'],
+			// The tariff grid, not this order's price breakdown: the parkineo admin
+			// recalculates edited orders from this column. Empty makes it fall back
+			// to its own grid of the day instead of pricing the parking at 0.
+			'grille_tarifaire' => empty($grid = $this->tariff->usedLegacyGrid()) ? '' : serialize($grid),
+			'recherche' => sansAccent($search),
+		);
+		// Column added by parkineo sql/03-commande-source-detail-prix.sql, only
+		// written once that migration has run on this booking database.
+		if (database::hasColumn($this->conn, 'tbl_commande', 'detail_prix')) {
+			$fields['detail_prix'] = serialize($this->price);
+		}
+		return $fields;
+	}
+
+	private function remark(int $order_id): string
+	{
+		return sansAccent("Commande Parking " . $this->airport . " / Destination : " . $this->getData('destination') . " / Reference : " . $order_id);
+	}
+
+	/** What the log says of an order. */
+	private function summary(array $order): array
+	{
+		return array_intersect_key($order, array_flip(['site_id', 'membre_id', 'depart', 'depart_heure', 'arrivee', 'arrivee_heure', 'nb_jour', 'total']));
+	}
+
+	/**
+	 * @throws Exception
+	 */
+	private function refuseWhenFull(): void
+	{
+		foreach (['depart', 'retour'] as $field) {
+			$day = substr($this->getData($field), 0, 10);
+			if (Booked::is($day, $this->site)) {
+				Logger::info("order.create", "car park is full on " . DatesRange::convertDate($day));
+				throw new Exception(__("Car park is full on ", 'parking-management') . DatesRange::convertDate($day));
+			}
+		}
+	}
+
+	/**
+	 * Writes an order. The table refuses two orders of a customer with the same hours (two cars, or
+	 * one cancelled): the return then gets a second more, which no page shows.
+	 */
+	private function withFreeSecond(array $order, callable $write): int|false
+	{
+		$hour = $order['arrivee_heure'] ?? '';
+		for ($second = 1; ($written = $write($order)) === false && $hour !== '' && $second < 60 && str_contains($this->conn->last_error, 'Duplicate entry'); $second++)
+			$order['arrivee_heure'] = sprintf('%s:%02d', $hour, $second);
+		return $written;
+	}
+
+	/**
+	 * Changes an order as long as it waits for its payment, which is part of the condition: a
+	 * payment or a change by the staff at this moment is never undone.
+	 *
+	 * @throws Exception
+	 */
+	private function change(int $order_id, array $order): bool
+	{
+		$changed = $this->withFreeSecond(['annulation' => 0] + $order, fn(array $order) => $this->conn->query($this->conn->prepare(
+			"UPDATE `tbl_commande` SET " . implode(', ', array_map(static fn(string $column): string => "`$column` = %s", array_keys($order))) . "
+			WHERE `id_commande` = %d AND `annulation` IN (0, %d) AND `status` < %d AND `paye` = 0 AND `paiement_id` = 0
+				AND CONCAT(`depart`, ' ', `depart_heure`) > %s",
+			[...array_values($order), $order_id, self::ON_HOLD, OrderStatus::PAID->value, date('Y-m-d H:i:s')]
+		)));
+		if ($changed === false) {
+			Logger::error("order.change", ['message' => Logger::reason($this->conn), 'order_id' => $order_id]);
+			throw new Exception(__("order creation failed in database insertion", 'parking-management'));
+		}
+		// 0 also when the order already held these values
+		return $changed > 0 || self::isWaiting($this->read($order_id));
 	}
 
 	/**
@@ -226,6 +309,45 @@ class Order
 			throw new Exception("Order not found with id: " . $order_id);
 		}
 		return $result;
+	}
+
+	/** Same as read(), null when the order no longer exists. */
+	public function find(int $order_id): ?array
+	{
+		try {
+			return $this->read($order_id);
+		} catch (Exception) {
+			return null;
+		}
+	}
+
+	/**
+	 * Checksum of an order and its vehicle as they are now, to know later whether somebody else
+	 * changed them. Not of `annulation`, which the pages of the payment change.
+	 *
+	 * @throws Exception
+	 */
+	public function written(int $order_id): string
+	{
+		return hash_hmac('sha256', serialize([array_diff_key($this->read($order_id), ['annulation' => 0]), (new Vehicle())->details($order_id)]), wp_salt());
+	}
+
+	/** Live orders of a customer in this car park with the hours of the form. */
+	public function withSameHours(int $member_id): array
+	{
+		$end_hour = substr($this->getData('retour'), 11, 5);
+		return $this->conn->get_col($this->conn->prepare(
+			"SELECT `id_commande` FROM `tbl_commande` WHERE `membre_id` = %d AND `depart` = %s AND `depart_heure` = %s AND `arrivee` = %s
+				AND `arrivee_heure` BETWEEN %s AND %s AND `site_id` = %d AND `annulation` = 0 ORDER BY `id_commande` DESC",
+			[$member_id, substr($this->getData('depart'), 0, 10), substr($this->getData('depart'), 11, 5), substr($this->getData('retour'), 0, 10), $end_hour, "$end_hour:59", $this->site_id]
+		));
+	}
+
+	/** Not paid at all, no way of paying recorded by the staff, stay not begun, not cancelled by the staff. */
+	public static function isWaiting(array $order): bool
+	{
+		return !self::isCancelled($order) && (int)$order['status'] < OrderStatus::PAID->value && (float)$order['paye'] == 0 && (int)$order['paiement_id'] === 0
+			&& "{$order['depart']} {$order['depart_heure']}" > date('Y-m-d H:i:s');
 	}
 
 	/** Same rule as parkineo's own Stripe page: paid or over, whatever part of the total was paid on site before. */
@@ -274,6 +396,9 @@ class Order
 			Logger::error("order.update_payment", ['message' => Logger::reason($this->conn), 'order_id' => $order_id]);
 			throw new Exception("payment order update failed");
 		}
+		if ($recorded && round($amount - (float)$order['total'], 2) !== 0.0) {
+			Logger::error("order.update_payment", ['message' => 'the amount paid is not the total of the order: check it', 'order_id' => $order_id, 'paid' => $amount, 'total' => $order['total']]);
+		}
 		if ($recorded && self::isCancelled($order)) {
 			Logger::error("order.update_payment", ['message' => 'payment received for a cancelled order, which stays cancelled: refund it or restore the order', 'order_id' => $order_id]);
 		}
@@ -298,53 +423,6 @@ class Order
 		if ($held === false)
 			throw new Exception("order cancellation failed: " . Logger::reason($this->conn));
 		return $held > 0;
-	}
-
-	/**
-	 * @param int $member_id
-	 * @return int
-	 */
-	public function isExists(int $member_id): int
-	{
-		try {
-			$start = substr($this->getData('depart'), 0, 10);
-			$start_hour = substr($this->getData('depart'), 11, 5);
-			$end = substr($this->getData('retour'), 0, 10);
-			$end_hour = substr($this->getData('retour'), 11, 5);
-
-			$start_date = DateTime::createFromFormat('Y-m-d', $start);
-			$end_date = DateTime::createFromFormat('Y-m-d', $end);
-
-			if ($start_date === false || $end_date === false) {
-				Logger::warning("order.isExists", ["message" => "Invalid date format ", "start" => $start, "end" => $end, "start_hour" => $start_hour, "end_hour" => $end_hour]);
-				throw new InvalidArgumentException("Invalid date format provided");
-			}
-
-			if ($row = $this->conn->get_row(
-				$this->conn->prepare(
-					"SELECT `id_commande` FROM `tbl_commande` WHERE `membre_id` = %d AND `depart` = %s AND `depart_heure` = %s AND `arrivee` = %s AND `arrivee_heure` = %s",
-					[
-						$member_id,
-						$start_date->format('Y-m-d'),
-						$start_hour,
-						$end_date->format('Y-m-d'),
-						$end_hour
-					]
-				),
-				ARRAY_A) === null) {
-				return 0;
-			}
-
-			if (!empty($row['id_commande'])) {
-				return (int)$row['id_commande'];
-			}
-
-			return 0;
-
-		} catch (InvalidArgumentException|Exception $e) {
-			Logger::error("order.isExists", ["message" => Logger::reason($e), "member_id" => $member_id]);
-			return 0;
-		}
 	}
 
 	private function getData($field = null)

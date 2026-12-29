@@ -95,6 +95,26 @@ class Notification implements IShortcode
 		return '';
 	}
 
+	/**
+	 * Sends the summary of a booking just made, once. With $again, sends it once more, by email only:
+	 * somebody else asked for the same booking.
+	 *
+	 * @throws Exception
+	 */
+	public function booked(int $order_id, array $site, bool $again = false): void
+	{
+		if (self::once($order_id, $again ? 'again' : 'confirmation'))
+			$this->confirmation($this->getData($order_id, (new Order())->read($order_id), $site), $again ? ['sms_template' => ''] + $site : $site);
+	}
+
+	/** The next summary, or the next time the payment is left, counts as the first one again. */
+	public static function forget(int $order_id, string ...$events): void
+	{
+		global $wpdb;
+		foreach ($events as $event)
+			$wpdb->query($wpdb->prepare("DELETE FROM `$wpdb->options` WHERE `option_name` = %s", ["pkmgmt_{$event}_{$order_id}"]));
+	}
+
 	/** Emails and texts the summary of an order. */
 	public function confirmation(array $data, array $site): void
 	{

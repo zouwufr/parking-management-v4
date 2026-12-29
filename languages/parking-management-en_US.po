@@ -495,3 +495,19 @@ msgstr ""
 #: modules/booking/includes/home_form.php:96
 msgid "End date"
 msgstr ""
+
+#: modules/booking/includes/same_booking.php
+msgid "This booking is being recorded. Please wait a moment, then send the form again."
+msgstr ""
+
+#: modules/booking/booking.php
+msgid "This booking already exists. Its confirmation was sent to this email address."
+msgstr ""
+
+#: modules/booking/booking.php
+msgid "You already have a booking for this vehicle on these dates, paid or handled by our team. Nothing was changed: please contact us."
+msgstr ""
+
+#: modules/payment/payment.php
+msgid "Your booking is saved, but its payment can not be checked for now. Please try again in a few minutes."
+msgstr ""
